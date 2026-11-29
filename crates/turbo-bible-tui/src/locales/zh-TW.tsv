@@ -94,6 +94,7 @@
 "Turbo keymap — vim letter-keys are off."	"Turbo 鍵位已停用 Vim 字母快速鍵。"
 "Unknown book or reference — e.g. John 3:16"	"無法辨識出處，例如：約翰福音 3:16"
 "Update available: {0} · {1}"	"有新版本：{0} · {1}"
+"Upstream release: {0} · Local rebuild: {1}"	"上游版本：{0} · 本機重新建置：{1}"
 "Use the keys shown, or bind actions under [keys] in config.toml."	"可使用下列按鍵，或在 config.toml 的 [keys] 中設定。"
 "VISUAL"	"選取"
 "Will jump to: {0}"	"將跳轉到：{0}"

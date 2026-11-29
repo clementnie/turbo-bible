@@ -1,0 +1,117 @@
+name: CJK release
+on:
+  push:
+    tags: ['v*-cjk.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cjk-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'clementnie/turbo-bible'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    env:
+      TB_CJK_TAG: ${{ github.ref_name }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify tag and read data pin
+        id: pin
+        run: |
+          [[ "$TB_CJK_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-cjk\.[0-9]+$ ]]
+          [[ "$(uname -m)" == "$ARCH" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          echo "revision=$(cat scripts/scrollmapper-revision)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: scrollmapper/bible_databases
+          ref: ${{ steps.pin.outputs.revision }}
+          path: data/scrollmapper-checkout
+          sparse-checkout: formats/json
+          persist-credentials: false
+      - name: Prepare embedded KJV
+        run: |
+          rustup show
+          export SOURCE_DATE_EPOCH
+          SOURCE_DATE_EPOCH=$(git -C data/scrollmapper-checkout log -1 --format=%ct HEAD)
+          cargo run --locked -p turbo-bible-data -- build --scrollmapper data/scrollmapper-checkout --manifest data/manifest_source.toml --only en-kjv
+          cargo run --locked -p turbo-bible-data -- compress
+          cp dist/translations/en-kjv.db.zst crates/turbo-bible-tui/assets/
+          echo "TB_LOCAL_ASSET_MANIFEST=$PWD/dist/translations/manifest.json" >> "$GITHUB_ENV"
+      - name: Test exact tagged source
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+          cargo test --locked --workspace --all-features
+      - name: Build and verify native binary
+        run: |
+          target="$ARCH-unknown-linux-gnu"
+          cargo build --locked --release --target "$target" -p turbo-bible --bin turbo-bible
+          binary="target/$target/release/turbo-bible"
+          test "$("$binary" --version)" = "turbo-bible ${TB_CJK_TAG#v}"
+          "$binary" --help
+          readelf --version-info "$binary" | grep -Eo 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' > glibc-symbols
+          max_glibc=$(sort -V glibc-symbols | tail -1)
+          test "$(printf '%s\n' "$max_glibc" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35
+          echo "Highest required glibc symbol version is $max_glibc"
+          smoke=$(mktemp -d)
+          cp "$binary" "$smoke/turbo-bible"
+          # script allocates a real PTY, even though this job is headless.
+          (sleep 2; printf q) | env -u DISPLAY -u WAYLAND_DISPLAY HOME="$smoke" \
+            XDG_CONFIG_HOME="$smoke/config" XDG_DATA_HOME="$smoke/data" TERM=xterm-256color \
+            LC_ALL=C.UTF-8 TB_NO_UPDATE_CHECK=1 script -qec \
+            "stty rows 30 cols 80; exec '$smoke/turbo-bible'" "$smoke/session"
+          grep -aq Genesis "$smoke/session"
+          grep -q 'translation = "en-kjv"' "$smoke/config/turbo-bible/state.toml"
+          test -s "$smoke/data/turbo-bible/translations/en-kjv.db"
+          mkdir package
+          install -m755 "$binary" package/turbo-bible
+          cp LICENSE-MIT LICENSE-APACHE NOTICE package/
+          mkdir release-assets
+          tar -czf "release-assets/turbo-bible-linux-$ARCH.tar.gz" -C package turbo-bible LICENSE-MIT LICENSE-APACHE NOTICE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: package-${{ matrix.arch }}
+          path: release-assets/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: github.repository == 'clementnie/turbo-bible'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: release-assets
+      - name: Publish the CJK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp install.sh release-assets/
+          (cd release-assets && sha256sum turbo-bible-linux-x86_64.tar.gz turbo-bible-linux-aarch64.tar.gz install.sh > SHA256SUMS)
+          upstream_version=${GITHUB_REF_NAME%%-cjk.*}
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "Turbo Bible ${upstream_version#v} — CJK Enhanced" \
+            --notes-file docs/CJK-RELEASE.md release-assets/*

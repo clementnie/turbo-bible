@@ -23,9 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::paths;
 
-/// A `major.minor.patch` release version. We hand-roll this rather than pull
-/// the `semver` crate: release tags are always plain `vX.Y.Z`, so a numeric
-/// triple compare is all we need and it keeps the dependency tree minimal.
+/// A numeric release version with an optional CJK distribution revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     // Field order matters: the derived `Ord` compares major, then minor, then
@@ -33,16 +31,18 @@ pub struct Version {
     major: u32,
     minor: u32,
     patch: u32,
+    cjk_revision: Option<u32>,
 }
 
 impl Version {
-    /// Parse `vX.Y.Z` (or `X.Y.Z`). Returns `None` for anything that isn't
-    /// exactly three numeric dot-parts — a leading `v`/`V` is stripped, but a
-    /// pre-release suffix (`v1.2.3-rc1`), a two-part (`1.2`), or a four-part
-    /// (`1.2.3.4`) string is rejected rather than guessed at.
+    /// Parse an upstream release or a release in the `-cjk.N` channel.
     pub fn parse(s: &str) -> Option<Self> {
         let s = s.trim();
         let s = s.strip_prefix(['v', 'V']).unwrap_or(s);
+        let (s, cjk_revision) = match s.split_once("-cjk.") {
+            Some((version, revision)) => (version, Some(revision.parse().ok()?)),
+            None => (s, None),
+        };
         let mut it = s.split('.');
         let major = it.next()?.parse().ok()?;
         let minor = it.next()?.parse().ok()?;
@@ -54,6 +54,7 @@ impl Version {
             major,
             minor,
             patch,
+            cjk_revision,
         })
     }
 
@@ -62,19 +63,23 @@ impl Version {
     /// `None` would only mean a malformed `Cargo.toml`, in which case we just
     /// skip the check.
     pub fn current() -> Option<Self> {
-        Self::parse(env!("CARGO_PKG_VERSION"))
+        Self::parse(option_env!("TB_CJK_TAG").unwrap_or(env!("CARGO_PKG_VERSION")))
     }
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "v{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "v{}.{}.{}", self.major, self.minor, self.patch)?;
+        if let Some(revision) = self.cjk_revision {
+            write!(f, "-cjk.{revision}")?;
+        }
+        Ok(())
     }
 }
 
 /// True when `latest` is strictly newer than `current`.
 pub fn is_newer(latest: Version, current: Version) -> bool {
-    latest > current
+    latest.cjk_revision.is_some() == current.cjk_revision.is_some() && latest > current
 }
 
 /// Pull the version out of a `releases/latest` redirect URL
@@ -99,6 +104,8 @@ pub enum InstallMethod {
     Homebrew,
     Cargo,
     CurlOrManual,
+    LocalSource,
+    CjkRelease,
 }
 
 /// Pure substring classification of an executable path. Homebrew is checked
@@ -147,15 +154,22 @@ pub const fn upgrade_hint(method: InstallMethod) -> &'static str {
         InstallMethod::Homebrew => "brew upgrade turbo-bible",
         InstallMethod::Cargo => "cargo install turbo-bible --force",
         InstallMethod::CurlOrManual => "curl -fsSL turbo.bible/install.sh | sh",
+        InstallMethod::LocalSource => "sh install.sh",
+        InstallMethod::CjkRelease => {
+            "curl -fsSL https://raw.githubusercontent.com/clementnie/turbo-bible/cjk-enhanced/install.sh | sh"
+        }
     }
 }
 
 /// The full banner line, e.g. `Update available: v0.2.0 · brew upgrade turbo-bible`.
 pub fn banner_text(latest: &Version, method: InstallMethod) -> String {
-    crate::i18n::tr_format(
-        "Update available: {0} · {1}",
-        &[latest, &upgrade_hint(method)],
-    )
+    let message = match method {
+        InstallMethod::LocalSource if option_env!("TB_CJK_TAG").is_none() => {
+            "Upstream release: {0} · Local rebuild: {1}"
+        }
+        _ => "Update available: {0} · {1}",
+    };
+    crate::i18n::tr_format(message, &[latest, &upgrade_hint(method)])
 }
 
 /// Base URL of the GitHub repo for the release-latest redirect. Overridable
@@ -164,6 +178,9 @@ pub fn banner_text(latest: &Version, method: InstallMethod) -> String {
 fn update_base_url() -> String {
     if let Ok(u) = std::env::var("TB_UPDATE_CHECK_URL") {
         return u.trim_end_matches('/').to_string();
+    }
+    if option_env!("TB_CJK_TAG").is_some() {
+        return "https://github.com/clementnie/turbo-bible".to_string();
     }
     "https://github.com/mathiasror/turbo-bible".to_string()
 }
@@ -228,7 +245,11 @@ pub struct UpdateCache {
 /// mutating the process environment (this crate is `#![forbid(unsafe_code)]`,
 /// so `std::env::set_var` to steer `paths::config_dir()` isn't available).
 fn cache_path_in(config_dir: &Path) -> std::path::PathBuf {
-    config_dir.join("update.toml")
+    config_dir.join(if option_env!("TB_CJK_TAG").is_some() {
+        "update-cjk.toml"
+    } else {
+        "update.toml"
+    })
 }
 
 /// Read the cache from `config_dir`, tolerating a missing or malformed file
@@ -320,6 +341,15 @@ pub fn cached_banner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compares_cjk_revisions_without_crossing_channels() {
+        let current = Version::parse("v0.3.0-cjk.9").unwrap();
+        let newer = Version::parse("v0.3.0-cjk.10").unwrap();
+        assert!(is_newer(newer, current));
+        assert!(!is_newer(Version::parse("v1.0.0").unwrap(), current));
+        assert_eq!(newer.to_string(), "v0.3.0-cjk.10");
+    }
 
     #[test]
     fn version_parse_accepts_plain_and_v_prefixed() {

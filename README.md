@@ -1,5 +1,7 @@
 # turbo-bible
 
+This branch distributes an independent CJK-enhanced build. See [installation, updates, and Linux compatibility](docs/CJK-RELEASE.md).
+
 [![crates.io](https://img.shields.io/crates/v/turbo-bible.svg)](https://crates.io/crates/turbo-bible)
 [![CI](https://github.com/mathiasror/turbo-bible/actions/workflows/ci.yml/badge.svg)](https://github.com/mathiasror/turbo-bible/actions/workflows/ci.yml)
 [![License](https://img.shields.io/crates/l/turbo-bible.svg)](#license)
@@ -79,8 +81,7 @@ GitHub Release assets and fetched on demand.
   or a subtractive "turbo" profile (arrows / F-keys / PgUp-PgDn), with
   user-rebindable single-key aliases.
 - **Fully offline** — the KJV is embedded in the binary; the other ten
-  translations and the cross-references DB are fetched on demand (or pre-staged
-  by the curl installer).
+  translations and the cross-references DB are fetched on demand.
 - **Runtime-themeable** — a CGA / Turbo Vision palette where any slot accepts a
   24-bit hex color.
 - **Bring your own translation** — import any version from a JSON file with
@@ -89,37 +90,18 @@ GitHub Release assets and fetched on demand.
 ## Install
 
 ```sh
-curl -fsSL turbo.bible/install.sh | sh        # prebuilt binary; all 11 translations pre-staged, fully offline
-brew install mathiasror/tap/turbo-bible       # Homebrew
-cargo install turbo-bible                      # from crates.io
+curl -fsSL https://raw.githubusercontent.com/clementnie/turbo-bible/cjk-enhanced/install.sh | sh
 ```
 
-`cargo` and `brew` installs ship with the King James Version embedded and
-fetch the other ten translations on demand; the curl installer pre-stages
-all eleven up front. See [Setup](#setup) for the offline details.
+For Linux requirements, local source builds, and Chinese interface options, see the
+[CJK Enhanced release guide](docs/CJK-RELEASE.md).
 
 ## Setup
 
-Nothing to install — the King James Version is embedded in the binary
-and extracted into `$XDG_DATA_HOME/turbo-bible/translations/` (typically
-`~/.local/share/turbo-bible/translations/`) on first launch, so reading
-works offline straight away. The other ten translations download from
-GitHub Releases the first time you select them, and the shared
-cross-references DB downloads the first time you ask for cross-references
-(press `d` in the `K` popup) — each verified against a SHA-256 in the
-embedded manifest. For a prebuilt binary, the curl-installer hosted at
-[turbo.bible](https://turbo.bible) pre-stages all eleven translations, so a
-curl-installed copy is fully offline from the first launch:
-
-```sh
-curl -fsSL turbo.bible/install.sh | sh
-```
-
-Re-extract the embedded translation at any time:
-
-```sh
-turbo-bible install --force
-```
+The bundled King James Version is extracted on first launch. Optional upstream
+editions and cross-references download on demand from the upstream data release
+against the published checksums. The installer provisions the six Chinese
+editions separately. Existing local editions and preferences are reused.
 
 ## Uninstall
 
@@ -415,20 +397,10 @@ dropping the vim letter keys, multi-key chords, and count prefixes.
 
 ## Update notifications
 
-On the splash screen, turbo-bible checks GitHub for a newer release and, if
-one exists, shows a one-line banner with the upgrade command for *how this
-copy was installed* — `brew upgrade turbo-bible`, `cargo install turbo-bible
---force`, or re-running the curl installer. It is **notify-only**: it never
-downloads or replaces the binary, so it never fights your package manager.
-
-The check runs in the background (launch is never delayed), at most once every
-24 hours (throttled via `update.toml`), and is best-effort — offline or any
-failure is silent, and a previously-seen update still shows from cache. It is
-suppressed entirely when:
-
-- `check = false` under `[updates]` in `config.toml`,
-- the `TB_NO_UPDATE_CHECK` environment variable is set, or
-- running in CI (the `CI` environment variable is set).
+The splash screen checks the fork's CJK release channel in the background.
+A newer release shows the matching reinstall command. The check keeps its
+own `update-cjk.toml` cache. You can disable network checks with the existing
+`[updates].check` preference or `TB_NO_UPDATE_CHECK`.
 
 Set `TB_UPDATE_CHECK_URL` to point the check at a different base URL (useful
 for testing or a private mirror).

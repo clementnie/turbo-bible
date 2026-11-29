@@ -30,10 +30,8 @@ fn base_url() -> String {
     if let Ok(u) = std::env::var("TB_RELEASE_URL") {
         return u.trim_end_matches('/').to_string();
     }
-    format!(
-        "https://github.com/mathiasror/turbo-bible/releases/download/v{}",
-        env!("CARGO_PKG_VERSION")
-    )
+    // The checked-in catalogue comes from this upstream data release.
+    "https://github.com/mathiasror/turbo-bible/releases/download/v0.2.0".to_string()
 }
 
 /// Download a translation `<code>.db.zst` and install it as

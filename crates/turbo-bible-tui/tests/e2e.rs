@@ -106,6 +106,8 @@ const FIRST_LAUNCH_SETUP_MS: u64 = 3000;
 #[test]
 fn picker_download_offline_keeps_default_and_quits_clean() {
     let tmp = TempDir::new().unwrap();
+    fs::create_dir_all(config_path(&tmp).parent().unwrap()).unwrap();
+    fs::write(config_path(&tmp), "default_translation = \"en-kjv\"\n").unwrap();
     let mut p = launch(
         &tmp,
         &["--translation", "en-kjv", "--book", "JHN", "--chapter", "3"],
@@ -442,6 +444,8 @@ fn import_subcommand_installs_a_readable_custom_translation() {
     let st = read(&state_path(&tmp));
     assert!(st.contains("translation = \"zz-john\""), "got:\n{st}");
     assert!(st.contains("book = \"JHN\""), "got:\n{st}");
+    let cfg = read(&config_path(&tmp));
+    assert!(!cfg.contains("default_translation"), "got:\n{cfg}");
 }
 
 /// Regression: launching into a *partial* imported translation that lacks

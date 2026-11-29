@@ -142,7 +142,7 @@ impl History {
 
 #[derive(Parser, Debug)]
 #[command(
-    version,
+    version = option_env!("TB_CJK_TAG").map_or(env!("CARGO_PKG_VERSION"), |tag| tag.trim_start_matches('v')),
     about = "Turbo-Vision Bible reader",
     long_about = "A Turbo Vision–styled terminal Bible reader. Ships eleven \
 public-domain / CC translations across seven languages with instant full-text \
@@ -173,8 +173,8 @@ struct Args {
     #[arg(long)]
     translations_dir: Option<PathBuf>,
 
-    /// Translation code. If omitted, falls back to the picker default
-    /// stored in config.toml, then to the first installed translation.
+    /// Translation for this session. If omitted, uses the saved default
+    /// or the bundled King James Version.
     #[arg(long)]
     translation: Option<String>,
 
@@ -646,12 +646,13 @@ fn main() -> Result<()> {
                 verse: final_cursor_verse,
             }),
         );
-        // The active translation at quit becomes the default for next launch.
-        // The picker already persisted on click, but a no-picker session also
-        // wants the current translation remembered.
-        let mut cfg = config::load();
-        cfg.default_translation = Some(db.translation().to_string());
-        save_or_warn(&mut warnings, "config save", config::save(&cfg));
+        // An explicit translation only applies to this session. The picker
+        // still persists an edition when the user selects it there.
+        if args.translation.is_none() {
+            let mut cfg = config::load();
+            cfg.default_translation = Some(db.translation().to_string());
+            save_or_warn(&mut warnings, "config save", config::save(&cfg));
+        }
     }
     // Replay deferred save warnings now that the alternate screen is gone.
     for w in &warnings {
@@ -1012,6 +1013,12 @@ fn reload_panes_after_xrefs(state: &mut LoopState, db: &Db) -> Result<()> {
 /// when the executable path can't be read (the safest fallback — re-running
 /// the installer always works).
 fn current_install_method() -> update::InstallMethod {
+    if option_env!("TB_LOCAL_SOURCE_INSTALL").is_some() {
+        return update::InstallMethod::LocalSource;
+    }
+    if option_env!("TB_CJK_TAG").is_some() {
+        return update::InstallMethod::CjkRelease;
+    }
     std::env::current_exe().map_or(update::InstallMethod::CurlOrManual, |p| {
         update::detect_install_method(&p)
     })

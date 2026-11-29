@@ -15,10 +15,26 @@ fn main() {
     let manifest_in = PathBuf::from("assets/manifest.json");
     println!("cargo:rerun-if-changed={}", manifest_in.display());
 
-    let raw = fs::read_to_string(&manifest_in)
-        .unwrap_or_else(|e| panic!("read {}: {e}", manifest_in.display()));
-    let m: Manifest = serde_json::from_str(&raw)
-        .unwrap_or_else(|e| panic!("parse {}: {e}", manifest_in.display()));
+    let mut m = read_manifest(&manifest_in);
+    println!("cargo:rerun-if-env-changed=TB_LOCAL_ASSET_MANIFEST");
+    if let Some(local_path) = env::var_os("TB_LOCAL_ASSET_MANIFEST") {
+        let local_path = PathBuf::from(local_path);
+        println!("cargo:rerun-if-changed={}", local_path.display());
+        let local = read_manifest(&local_path);
+        // Keep upstream checksums for assets that the reader downloads.
+        let kjv = local
+            .translations
+            .into_iter()
+            .find(|entry| entry.code == "en-kjv")
+            .expect("local asset manifest is missing en-kjv");
+        let entry = m
+            .translations
+            .iter_mut()
+            .find(|entry| entry.code == "en-kjv")
+            .expect("asset manifest is missing en-kjv");
+        *entry = kjv;
+        m.scrollmapper_commit = local.scrollmapper_commit;
+    }
 
     let mut entries = m.translations;
     entries.sort_by(|a, b| a.code.cmp(&b.code));
@@ -85,6 +101,11 @@ fn main() {
     let out_dir = env::var_os("OUT_DIR").expect("OUT_DIR not set");
     let out_path = PathBuf::from(out_dir).join("translations_manifest.rs");
     fs::write(&out_path, out).unwrap_or_else(|e| panic!("write {}: {e}", out_path.display()));
+}
+
+fn read_manifest(path: &std::path::Path) -> Manifest {
+    let raw = fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    serde_json::from_str(&raw).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))
 }
 
 #[derive(serde::Deserialize)]

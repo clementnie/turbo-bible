@@ -316,6 +316,8 @@ struct LoopState {
     /// `self.bookmarks` mutates.
     bookmarks_cache: std::collections::HashMap<BookmarksKey, std::collections::BTreeSet<i64>>,
     last_query: Option<String>,
+    // Keep ownership while reading on Linux desktops without a clipboard manager.
+    clipboard: Option<arboard::Clipboard>,
     last_label_for_splash: Option<(Position, String)>,
     /// Which way the next confirmed Translations picker resolves.
     picker_intent: PickerIntent,
@@ -1159,6 +1161,7 @@ impl LoopState {
             bookmarks,
             bookmarks_cache: std::collections::HashMap::new(),
             last_query: None,
+            clipboard: None,
             last_label_for_splash,
             picker_intent: PickerIntent::SwitchFocused,
             show_sidebar: config.reading.show_sidebar,
@@ -2032,14 +2035,19 @@ impl LoopState {
 
     fn copy_verse(&mut self, ctx: &mut AppCtx) {
         let (label, result) = {
-            let pane = self.focused();
+            let pane = &self.panes[self.focus];
             let label = format!(
                 "{} {}:{}",
                 pane.passage.book_name, pane.pos.chapter, pane.cursor_verse
             );
             (
                 label,
-                copy_verse_to_clipboard(&pane.passage, &pane.pos, pane.cursor_verse),
+                copy_verse_to_clipboard(
+                    &mut self.clipboard,
+                    &pane.passage,
+                    &pane.pos,
+                    pane.cursor_verse,
+                ),
             )
         };
         // Confirm in-app on success and surface a failure right away, instead
@@ -2673,7 +2681,12 @@ fn jump_to(
     Ok(())
 }
 
-fn copy_verse_to_clipboard(passage: &Passage, pos: &Position, verse: i64) -> Result<()> {
+fn copy_verse_to_clipboard(
+    clipboard: &mut Option<arboard::Clipboard>,
+    passage: &Passage,
+    pos: &Position,
+    verse: i64,
+) -> Result<()> {
     let v = passage
         .verses
         .iter()
@@ -2684,8 +2697,11 @@ fn copy_verse_to_clipboard(passage: &Passage, pos: &Position, verse: i64) -> Res
         "{} {}:{} \u{2014} {}",
         passage.book_name, pos.chapter, verse, text
     );
-    let mut cb = arboard::Clipboard::new()?;
-    cb.set_text(payload)?;
+    let clipboard = match clipboard {
+        Some(clipboard) => clipboard,
+        None => clipboard.insert(arboard::Clipboard::new()?),
+    };
+    clipboard.set_text(payload)?;
     Ok(())
 }
 

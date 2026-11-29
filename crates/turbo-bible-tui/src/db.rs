@@ -49,7 +49,15 @@ pub struct Book {
 impl Book {
     #[must_use]
     pub fn display_name(&self) -> &str {
-        self.full_name.as_deref().unwrap_or(&self.name)
+        crate::book_names::name(&self.code, self.full_name.as_deref().unwrap_or(&self.name))
+    }
+
+    pub fn short_display_name(&self) -> &str {
+        crate::book_names::name(&self.code, &self.name)
+    }
+
+    pub fn display_abbreviation(&self) -> &str {
+        crate::book_names::abbreviation(&self.code, &self.abbreviation)
     }
 
     pub fn aliases(&self) -> impl Iterator<Item = (&str, u8)> {
@@ -689,8 +697,8 @@ impl Db {
         Ok(Passage {
             translation: code.to_string(),
             book_code: book.to_string(),
-            book_name,
-            book_abbrev,
+            book_name: crate::book_names::name(book, &book_name).to_owned(),
+            book_abbrev: crate::book_names::abbreviation(book, &book_abbrev).to_owned(),
             chapter,
             verses,
             headings,
@@ -745,10 +753,13 @@ impl Db {
         )?;
         let xrefs: Vec<Xref> = stmt
             .query_map(params![book, chapter], |r| {
+                let to_book: String = r.get(1)?;
+                let abbreviation: String = r.get(2)?;
                 Ok(Xref {
                     from_verse: r.get(0)?,
-                    to_book: r.get(1)?,
-                    to_book_abbrev: r.get(2)?,
+                    to_book_abbrev: crate::book_names::abbreviation(&to_book, &abbreviation)
+                        .to_owned(),
+                    to_book,
                     to_chapter: r.get(3)?,
                     to_verse_start: r.get(4)?,
                     to_verse_end: r.get(5)?,

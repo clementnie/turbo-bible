@@ -11,6 +11,9 @@
 /// corpus skews toward — so a missing entry never silently emits the English
 /// colon for a non-English text.
 pub fn separator(translation_code: &str) -> char {
+    if crate::i18n::explicit_language().is_some() {
+        return ':';
+    }
     match translation_code.split('-').next().unwrap_or("") {
         "en" | "es" | "pt" => ':',
         _ => ',',

@@ -74,9 +74,9 @@ impl Widget for PassageView<'_> {
         // NORMAL drops to dim teal (splash uses bright cyan). VISUAL keeps the
         // louder yellow — an active selection mode warrants the attention.
         let (pill_text, pill_bg) = if visual {
-            (" VISUAL ", theme::yellow())
+            (crate::i18n::tr(" VISUAL "), theme::yellow())
         } else {
-            (" NORMAL ", theme::teal())
+            (crate::i18n::tr(" NORMAL "), theme::teal())
         };
         let pill = Line::from(Span::styled(
             pill_text,

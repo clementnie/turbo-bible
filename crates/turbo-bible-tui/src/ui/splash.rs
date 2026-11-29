@@ -739,7 +739,7 @@ impl SplashView {
         // field doesn't pinch around short queries like "jo": pad the well's
         // own background out to `well_target`, then close the right rim.
         let well_target = mode_label.chars().count() + 32;
-        let well_used = filter_display.chars().count() + cursor_extra;
+        let well_used = display_width(&filter_display) + cursor_extra;
         if well_used < well_target {
             filter_row.push(Span::styled(
                 " ".repeat(well_target - well_used),
@@ -770,7 +770,7 @@ impl SplashView {
         let row_style = if on { styles.sel } else { styles.label };
         let mark = if on { "  \u{25B8} " } else { "    " };
         let content = format!("Continue: {label_str}");
-        let used = mark.chars().count() + content.chars().count();
+        let used = mark.chars().count() + display_width(&content);
         let pad = inner_w.saturating_sub(used);
         lines.push(Line::from(vec![
             Span::styled(mark, if on { styles.sel } else { styles.dim }),
@@ -1144,7 +1144,10 @@ fn render_entry_cell(
     let mark = if is_cursor { "\u{25B8} " } else { "  " };
     let mark_w = display_width(mark);
     let abbr_w = 8usize.min(width.saturating_sub(mark_w));
-    let abbr_padded = pad_to_cells(truncate(&b.abbreviation, abbr_w.saturating_sub(1)), abbr_w);
+    let abbr_padded = pad_to_cells(
+        truncate(b.display_abbreviation(), abbr_w.saturating_sub(1)),
+        abbr_w,
+    );
 
     let name_w = width
         .saturating_sub(mark_w)

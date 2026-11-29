@@ -328,6 +328,13 @@ selects a cross-reference and `Enter` follows it.
 
 ## State and configuration
 
+The interface defaults to English and uses the selected edition's book labels.
+Set `interface_language` to `en`, `zh-CN`, or `zh-TW` to choose a language
+for the interface and canonical book labels independently of the Bible edition.
+`auto` checks `LC_ALL`, `LC_MESSAGES`, then `LANG` and falls back to English.
+Restart after editing the setting, or use `--language zh-CN` for one launch.
+
+
 XDG-style paths:
 
 | Path                                    | Purpose |
@@ -345,6 +352,7 @@ migrated to TOML on first launch and removed.
 
 ```toml
 default_translation = "en-kjv"
+# interface_language = "en"  # en, zh-CN, zh-TW, or auto
 
 [input]
 keymap = "vim"   # "vim" (default) or "turbo" (arrows/F-keys/PgUp-PgDn only)

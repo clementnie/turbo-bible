@@ -117,7 +117,12 @@ fn lookup(
         Err(e) => return Err(e.into()),
     };
     Ok(row.map(|(text, name)| DailyQuote {
-        reference: crate::reference::format(&name, chapter, verse, translation),
+        reference: crate::reference::format(
+            crate::book_names::name(book, &name),
+            chapter,
+            verse,
+            translation,
+        ),
         text: text.replace('\n', " "),
     }))
 }

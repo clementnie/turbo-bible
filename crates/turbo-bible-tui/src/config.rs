@@ -58,6 +58,7 @@ use crate::paths;
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub default_translation: Option<String>,
+    pub interface_language: Option<crate::i18n::Language>,
     pub input: InputConfig,
     pub reading: ReadingConfig,
     pub updates: UpdatesConfig,

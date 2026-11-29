@@ -145,7 +145,7 @@ impl GotoDialog {
                     let name = books
                         .iter()
                         .find(|b| b.code == p.book)
-                        .map_or_else(|| p.book.clone(), |b| b.name.clone());
+                        .map_or_else(|| p.book.clone(), |b| b.short_display_name().to_owned());
                     let target = match p.verse {
                         Some(v) => crate::reference::format(&name, p.chapter, v, &self.translation),
                         None => format!("{name} {}", p.chapter),
@@ -170,7 +170,7 @@ impl GotoDialog {
         // input fields end at the same margin.
         let field_w = u16::try_from(
             (inner.width as usize)
-                .saturating_sub(label.content.chars().count())
+                .saturating_sub(crate::text::display_width(&label.content))
                 .saturating_sub(2),
         )
         .unwrap_or(0);

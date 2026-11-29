@@ -15,6 +15,7 @@ mod bundled;
 mod config;
 mod db;
 mod fetch;
+mod i18n;
 mod import;
 mod install;
 mod keys;
@@ -175,6 +176,10 @@ struct Args {
     /// stored in config.toml, then to the first installed translation.
     #[arg(long)]
     translation: Option<String>,
+
+    /// Interface language for this session (overrides interface_language).
+    #[arg(long, value_enum)]
+    language: Option<i18n::Language>,
 
     /// Book to open initially (OSIS code, name, or abbreviation). When provided, skips the splash.
     #[arg(long)]
@@ -528,6 +533,7 @@ fn main() -> Result<()> {
     // alternate-screen display, so we defer.
     let mut warnings: Vec<String> = Vec::new();
     let (persisted, config) = state::load_with_migration();
+    i18n::init(args.language.or(config.interface_language));
     theme::init(config.theme.clone());
     let translation = resolve_translation(&args, &translations_dir, &config)?;
     // Save right away so the on-disk layout converges to the split form.
@@ -554,7 +560,7 @@ fn main() -> Result<()> {
                     chapter: ps.chapter,
                     verse: None,
                 },
-                format!("{} {}:{}", b.name, ps.chapter, ps.verse),
+                format!("{} {}:{}", b.short_display_name(), ps.chapter, ps.verse),
             ))
         });
 
@@ -1134,7 +1140,12 @@ impl LoopState {
             books.iter().find(|b| b.code == pos.book).map(|b| {
                 (
                     pos.clone(),
-                    format!("{} {}:{}", b.name, pos.chapter, cursor_verse),
+                    format!(
+                        "{} {}:{}",
+                        b.short_display_name(),
+                        pos.chapter,
+                        cursor_verse
+                    ),
                 )
             });
         Self {
@@ -1579,7 +1590,10 @@ fn close_with_jump(state: &mut LoopState, ctx: &mut AppCtx, p: Position) -> Resu
             .books
             .iter()
             .find(|b| b.code == state.panes[f].pos.book)
-            .map_or_else(|| state.panes[f].pos.book.clone(), |b| b.name.clone());
+            .map_or_else(
+                || state.panes[f].pos.book.clone(),
+                |b| b.short_display_name().to_owned(),
+            );
         state.set_transient(format!("Clamped to {name} {landed_ch}:{landed_v}"));
     }
     state.bg = Bg::Reading;
@@ -2072,7 +2086,7 @@ impl LoopState {
             .books
             .iter()
             .find(|b| b.code == book)
-            .map_or(book.as_str(), |b| b.name.as_str());
+            .map_or(book.as_str(), Book::short_display_name);
         let label = if s == e {
             format!("{name} {chapter}:{s}")
         } else {
@@ -2247,7 +2261,10 @@ fn dispatch_reading(
                 .books
                 .iter()
                 .find(|b| b.code == pane.pos.book)
-                .map_or_else(|| pane.pos.book.clone(), |b| b.name.clone());
+                .map_or_else(
+                    || pane.pos.book.clone(),
+                    |b| b.short_display_name().to_owned(),
+                );
             state.dialog = Dialog::Goto(GotoDialog::with_position(
                 &book_name,
                 pane.pos.chapter,
@@ -2622,7 +2639,7 @@ fn update_splash_label(
     let name = books
         .iter()
         .find(|b| b.code == pos.book)
-        .map_or_else(|| pos.book.clone(), |b| b.name.clone());
+        .map_or_else(|| pos.book.clone(), |b| b.short_display_name().to_owned());
     *target = Some((pos.clone(), format!("{} {}:{}", name, pos.chapter, verse)));
 }
 
@@ -3265,7 +3282,7 @@ fn click_in_statusbar(x: u16, status: &[Shortcut<'_>]) -> Option<KeyEvent> {
         // into `u16` for screen column math is safe in practice; the
         // try_from clamps in the unreachable case where it isn't.
         let key_len = u16::try_from(s.key.chars().count()).unwrap_or(u16::MAX);
-        let action_len = u16::try_from(s.action.chars().count()).unwrap_or(u16::MAX);
+        let action_len = u16::try_from(text::display_width(s.action)).unwrap_or(u16::MAX);
         let block = key_len + 1 + action_len + 2;
         if x >= col && x < col + block {
             return shortcut_label_to_key(s.key);

@@ -275,7 +275,7 @@ impl FindDialog {
             let book_label = books
                 .iter()
                 .find(|b| b.code == hit.book)
-                .map_or_else(|| hit.book.clone(), |b| b.abbreviation.clone());
+                .map_or_else(|| hit.book.clone(), |b| b.display_abbreviation().to_owned());
             let reference = format!(
                 " {} ",
                 crate::reference::format(&book_label, hit.chapter, hit.verse, &self.translation)
@@ -283,7 +283,7 @@ impl FindDialog {
             let ref_line_style = if on { sel_bg } else { ref_style };
 
             // Reference row, full-width selectable slab.
-            let used = 1 + reference.chars().count();
+            let used = 1 + crate::text::display_width(&reference);
             let pad = (inner.width as usize).saturating_sub(used);
             lines.push(Line::from(vec![
                 Span::styled(" ".to_string(), if on { sel_bg } else { bg }),
@@ -300,7 +300,10 @@ impl FindDialog {
                 spans.extend(row);
                 if on {
                     // Extend the selection slab to the full pane width.
-                    let w: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+                    let w: usize = spans
+                        .iter()
+                        .map(|s| crate::text::display_width(&s.content))
+                        .sum();
                     let pad = (inner.width as usize).saturating_sub(w);
                     if pad > 0 {
                         spans.push(Span::styled(" ".repeat(pad), sel_bg));
@@ -353,7 +356,10 @@ impl FindDialog {
         // whether the wanted verse is in range or the query needs refining.
         if !self.results.is_empty() {
             let count = format!("{} of {} ", self.selected + 1, self.results.len());
-            let used: usize = footer.iter().map(|s| s.content.chars().count()).sum();
+            let used: usize = footer
+                .iter()
+                .map(|s| crate::text::display_width(&s.content))
+                .sum();
             let pad = (inner.width as usize)
                 .saturating_sub(used)
                 .saturating_sub(count.chars().count());
@@ -507,7 +513,10 @@ mod tests {
         // No line exceeds the width, and no word is chopped (every non-final
         // token is whole).
         for row in &rows {
-            let w: usize = row.iter().map(|s| s.content.chars().count()).sum();
+            let w: usize = row
+                .iter()
+                .map(|s| crate::text::display_width(&s.content))
+                .sum();
             assert!(w <= 12, "row width {w} exceeds 12");
         }
     }

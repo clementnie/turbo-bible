@@ -92,6 +92,25 @@ pub fn labels(code: &str) -> Option<[Label; 3]> {
     )
 }
 
+fn selected_labels(code: &str) -> Option<Label> {
+    use crate::i18n::Language;
+    let index = match crate::i18n::explicit_language()? {
+        Language::En => 0,
+        Language::ZhCn => 1,
+        Language::ZhTw => 2,
+        Language::Auto => return None,
+    };
+    labels(code).map(|labels| labels[index])
+}
+
+pub fn name<'a>(code: &str, fallback: &'a str) -> &'a str {
+    selected_labels(code).map_or(fallback, |(name, _)| name)
+}
+
+pub fn abbreviation<'a>(code: &str, fallback: &'a str) -> &'a str {
+    selected_labels(code).map_or(fallback, |(_, abbr)| abbr)
+}
+
 pub fn aliases(code: &str) -> impl Iterator<Item = &'static str> {
     let variants: &[_] = match code {
         "1JN" => &["约壹", "約壹", "约翰壹书", "約翰壹書"],

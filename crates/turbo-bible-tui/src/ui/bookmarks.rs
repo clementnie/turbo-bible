@@ -248,14 +248,14 @@ impl BookmarksDialog {
                 }
                 used += row.height();
 
-                let book_name = books
-                    .iter()
-                    .find(|bk| bk.code == row.bm.book)
-                    .map_or(row.bm.book.as_str(), Book::display_name);
+                let book_name = books.iter().find(|bk| bk.code == row.bm.book).map_or_else(
+                    || crate::book_names::name(&row.bm.book, &row.bm.book),
+                    Book::display_name,
+                );
                 let on = i == self.cursor;
                 let mark = if on { "  \u{25B8} " } else { "    " };
                 let ref_str = row.bm.reference_label(book_name);
-                let ref_used = mark.chars().count() + ref_str.chars().count();
+                let ref_used = mark.chars().count() + crate::text::display_width(&ref_str);
                 let style = if on { sel } else { label };
                 let mark_style = if on { sel } else { dim };
                 let slab = if on { sel } else { bg };

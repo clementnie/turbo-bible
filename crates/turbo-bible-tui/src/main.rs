@@ -239,6 +239,7 @@ struct Pane {
 impl Pane {
     fn new(translation: String, pos: Position, passage: Passage, cursor_verse: i64) -> Self {
         let history = History::new(pos.clone());
+        let cursor_verse = resolve_verse(&passage, cursor_verse);
         Self {
             translation,
             pos,
@@ -251,14 +252,6 @@ impl Pane {
             viewport_height: 0,
             continuation: 0,
         }
-    }
-
-    /// Clamp the cursor into the loaded passage's verse range. Used after
-    /// seeding a pane from another translation, whose versification may
-    /// have fewer verses in the same chapter.
-    fn clamp_cursor(&mut self) {
-        let max = self.passage.verses.last().map_or(1, |v| v.number);
-        self.cursor_verse = self.cursor_verse.clamp(1, max.max(1));
     }
 }
 
@@ -1277,9 +1270,8 @@ impl LoopState {
             self.mouse_drag = None;
             return;
         };
-        let last = pane.passage.verses.last().map_or(1, |v| v.number);
         pane.continuation = 0;
-        pane.cursor_verse = (pane.cursor_verse + step).clamp(1, last);
+        pane.cursor_verse = step_verse(&pane.passage, pane.cursor_verse, step);
         pane.visual_anchor = Some(drag.anchor);
     }
 
@@ -1871,7 +1863,6 @@ fn open_compare_pane(
     let cursor = if book_changed { 1 } else { cursor };
     let mut pane = Pane::new(code.to_string(), seed_pos, passage, cursor);
     pane.origin_label = origin;
-    pane.clamp_cursor();
     state.panes.push(pane);
     state.focus = state.panes.len() - 1;
     // The sidebar shares the body width the new pane needs; suppress it
@@ -2034,7 +2025,7 @@ impl LoopState {
             pane.continuation = 0;
             pane.pos = p;
             pane.passage = ctx.db.load_passage(&pane.pos.book, pane.pos.chapter)?;
-            pane.cursor_verse = target_verse.unwrap_or(1).clamp(1, max_verse(&pane.passage));
+            pane.cursor_verse = resolve_verse(&pane.passage, target_verse.unwrap_or(1));
         }
         Ok(())
     }
@@ -2678,8 +2669,7 @@ fn jump_to(
     *passage = db.load_passage(&pos.book, pos.chapter)?;
     // Find / Bookmarks / `:John 3:16` set p.verse so the cursor lands on the
     // match instead of always snapping to verse 1. Clamp to the passage size.
-    let max = passage.verses.last().map_or(1, |v| v.number);
-    *cursor_verse = target_verse.unwrap_or(1).clamp(1, max);
+    *cursor_verse = resolve_verse(passage, target_verse.unwrap_or(1));
     Ok(())
 }
 
@@ -2699,8 +2689,22 @@ fn copy_verse_to_clipboard(passage: &Passage, pos: &Position, verse: i64) -> Res
     Ok(())
 }
 
-fn max_verse(passage: &Passage) -> i64 {
-    passage.verses.last().map_or(1, |v| v.number)
+/// Imports can store a combined range at its first verse number and omit the
+/// remaining rows. Resolve a missing number to the nearest preceding row
+/// (or the first row if the requested number is earlier than the passage).
+fn resolve_verse(passage: &Passage, requested: i64) -> i64 {
+    step_verse(passage, requested, 0)
+}
+
+fn step_verse(passage: &Passage, current: i64, count: isize) -> i64 {
+    let verses = &passage.verses;
+    let index = verses
+        .partition_point(|verse| verse.number <= current)
+        .saturating_sub(1);
+    let index = index
+        .saturating_add_signed(count)
+        .min(verses.len().saturating_sub(1));
+    verses.get(index).map_or(1, |verse| verse.number)
 }
 
 /// Which absolute edge of the canon a no-op chapter/book motion ran into, so
@@ -2755,7 +2759,6 @@ fn apply_action(
     continuation: &mut usize,
 ) -> Result<ActionResult> {
     let nav_ = Navigator::new(books);
-    let last = max_verse(passage);
     // Half-/full-page motion scrolls by the visible row count, so a screenful
     // tracks the terminal size instead of a fixed verse step. Before the first
     // draw (viewport_height == 0 — unreachable in the run loop, where a draw
@@ -2793,19 +2796,19 @@ fn apply_action(
         }
         Action::Quit => Ok(ActionResult::Quit),
         Action::CursorDown(n) => {
-            *cursor_verse = (*cursor_verse + i64::from(n)).min(last);
+            *cursor_verse = step_verse(passage, *cursor_verse, isize::try_from(n).unwrap_or(isize::MAX));
             Ok(ActionResult::Continue)
         }
         Action::CursorUp(n) => {
-            *cursor_verse = (*cursor_verse - i64::from(n)).max(1);
+            *cursor_verse = step_verse(passage, *cursor_verse, -isize::try_from(n).unwrap_or(isize::MAX));
             Ok(ActionResult::Continue)
         }
         Action::GotoTop => {
-            *cursor_verse = 1;
+            *cursor_verse = resolve_verse(passage, 1);
             Ok(ActionResult::Continue)
         }
         Action::GotoBottom => {
-            *cursor_verse = last;
+            *cursor_verse = resolve_verse(passage, i64::MAX);
             Ok(ActionResult::Continue)
         }
         // Chapter / book motions step N times. Each helper returns an
@@ -3060,10 +3063,7 @@ fn switch_translation(
     if book_changed {
         *cursor_verse = 1;
     }
-    let max = passage.verses.last().map_or(1, |v| v.number);
-    if *cursor_verse > max {
-        *cursor_verse = max.max(1);
-    }
+    *cursor_verse = resolve_verse(passage, *cursor_verse);
     Ok(())
 }
 
@@ -3674,6 +3674,26 @@ mod tests {
         };
         let history = History::new(pos.clone());
         (pos, passage, 1, history)
+    }
+
+    #[test]
+    fn sparse_verse_numbers_follow_rows_without_losing_the_osis_reference() {
+        let (_tmp, db) = kjv_db();
+        let mut context = reading_ctx(&db, "GEN", 1);
+        context
+            .1
+            .verses
+            .retain(|verse| [4, 8, 9, 12].contains(&verse.number));
+        context.2 = 8;
+        assert_eq!(resolve_verse(&context.1, 10), 9);
+        assert_eq!(resolve_verse(&context.1, 1), 4);
+        assert_eq!(resolve_verse(&context.1, 30), 12);
+        run_motion(&db, Action::CursorDown(2), &mut context);
+        assert_eq!(context.2, 12);
+        run_motion(&db, Action::CursorUp(2), &mut context);
+        assert_eq!(context.2, 8);
+        run_motion(&db, Action::GotoTop, &mut context);
+        assert_eq!(context.2, 4);
     }
 
     /// Drive one motion `action` through `apply_action` and return its result.

@@ -156,13 +156,8 @@ impl SplashView {
         // un-accented filter like "genes" matches an accented book name such as
         // "Génesis".
         let f = crate::text::fold_diacritics(&self.filter);
-        let hay = format!(
-            "{} {} {}",
-            crate::text::fold_diacritics(&b.name),
-            crate::text::fold_diacritics(&b.abbreviation),
-            crate::text::fold_diacritics(&b.code)
-        );
-        hay.contains(&f)
+        b.aliases()
+            .any(|(alias, _)| crate::text::fold_diacritics(alias).contains(&f))
     }
 
     fn entries(&self, col: SplashColumn) -> Vec<&Book> {

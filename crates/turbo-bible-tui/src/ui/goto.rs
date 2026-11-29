@@ -227,43 +227,51 @@ pub fn parse_command(input: &str) -> Option<GotoCommand> {
     }
 }
 
-/// Parse a free-text reference like "Mark 1:1", "MRK 1", "matt 5,3", "1 mos 1".
-/// Books match case-insensitively against name, abbreviation, or OSIS code.
-/// Norwegian convention uses `,` for chapter-verse separator; we accept `:`,
-/// `,`, and `.` too.
-pub fn parse_reference(input: &str, books: &[Book]) -> Option<Position> {
-    let s = crate::text::fold_diacritics(input.trim());
-    if s.is_empty() {
-        return None;
-    }
+/// Resolve an exact book name, abbreviation, or OSIS code.
+pub fn resolve_book_alias(input: &str, books: &[Book]) -> Option<String> {
+    let folded = crate::text::fold_diacritics(input.trim());
+    match_book(&folded, books)
+        .filter(|(length, _)| *length == folded.len())
+        .map(|(_, book)| book.code.clone())
+}
 
-    let mut best: Option<(usize, String)> = None;
-    for b in books {
-        let candidates = [
-            crate::text::fold_diacritics(&b.name),
-            crate::text::fold_diacritics(&b.abbreviation),
-            crate::text::fold_diacritics(&b.code),
-        ];
-        for cand in &candidates {
-            if cand.is_empty() {
+fn match_book<'a>(input: &str, books: &'a [Book]) -> Option<(usize, &'a Book)> {
+    // Longest valid label wins. An exact code outranks an edition label,
+    // which outranks a catalog alias of the same length.
+    let mut best: Option<((usize, u8), &Book)> = None;
+    let mut ambiguous = false;
+    for book in books {
+        for (alias, priority) in book.aliases().filter(|(alias, _)| !alias.is_empty()) {
+            let alias = crate::text::fold_diacritics(alias);
+            let Some(rest) = input.strip_prefix(&alias) else {
+                continue;
+            };
+            if !rest.starts_with(|c: char| c.is_whitespace() || c.is_ascii_digit())
+                && !rest.is_empty()
+            {
                 continue;
             }
-            if s.starts_with(cand.as_str()) {
-                // Require word boundary after the candidate (digit or space or end).
-                let after = s[cand.len()..].chars().next();
-                let ok = matches!(after, None | Some(' ' | '\t'))
-                    || after.is_some_and(|c| c.is_ascii_digit());
-                if ok {
-                    let len = cand.len();
-                    if best.as_ref().is_none_or(|(n, _)| len > *n) {
-                        best = Some((len, b.code.clone()));
-                    }
-                }
+            let rank = (alias.len(), priority);
+            if best.is_none_or(|(current, _)| rank > current) {
+                best = Some((rank, book));
+                ambiguous = false;
+            } else if best
+                .is_some_and(|(current, previous)| rank == current && previous.code != book.code)
+            {
+                ambiguous = true;
             }
         }
     }
+    best.filter(|_| !ambiguous)
+        .map(|((length, _), book)| (length, book))
+}
 
-    let (n, code) = best?;
+/// Parse a free-text reference with a book name, abbreviation, or OSIS code.
+/// Accepts `:`, `,`, `.`, and the Chinese fullwidth chapter–verse separators.
+pub fn parse_reference(input: &str, books: &[Book]) -> Option<Position> {
+    let s = crate::text::fold_diacritics(input.trim());
+    let (n, book) = match_book(&s, books)?;
+    let code = book.code.clone();
     let rest = s[n..].trim();
     if rest.is_empty() {
         return Some(Position {
@@ -273,8 +281,10 @@ pub fn parse_reference(input: &str, books: &[Book]) -> Option<Position> {
         });
     }
     let (chap_str, verse_str) = rest
-        .find([':', ',', '.'])
-        .map_or((rest, ""), |i| (rest[..i].trim(), rest[i + 1..].trim()));
+        .split_once([':', ',', '.', '：', '，'])
+        .map_or((rest, ""), |(chapter, verse)| {
+            (chapter.trim(), verse.trim())
+        });
     let chapter: i64 = chap_str.parse().ok()?;
     if chapter < 1 {
         return None;
@@ -330,6 +340,54 @@ mod tests {
                 full_name: None,
             },
         ]
+    }
+
+    #[test]
+    fn localized_aliases_select_the_same_canonical_book() {
+        let books = vec![
+            Book {
+                code: "GEN".into(),
+                name: "Genesis".into(),
+                abbreviation: "Gen".into(),
+                full_name: None,
+                testament: "OT".into(),
+                ord: 1,
+            },
+            Book {
+                code: "JHN".into(),
+                name: "John".into(),
+                abbreviation: "Jn".into(),
+                full_name: None,
+                testament: "NT".into(),
+                ord: 43,
+            },
+            Book {
+                code: "1JN".into(),
+                name: "1 John".into(),
+                abbreviation: "1 Jn".into(),
+                full_name: None,
+                testament: "NT".into(),
+                ord: 62,
+            },
+        ];
+        for name in ["GEN", "Gen", "Genesis", "创世记", "创", "創世記", "創"] {
+            assert_eq!(resolve_book_alias(name, &books).as_deref(), Some("GEN"));
+            let reference = parse_reference(&format!("{name}1：2"), &books).unwrap();
+            assert_eq!(
+                (reference.book.as_str(), reference.chapter, reference.verse),
+                ("GEN", 1, Some(2))
+            );
+        }
+        for name in ["约翰福音", "約翰福音", "约", "約"] {
+            assert_eq!(resolve_book_alias(name, &books).as_deref(), Some("JHN"));
+        }
+        for name in ["约翰一书", "約一", "约壹", "約翰壹書"] {
+            assert_eq!(resolve_book_alias(name, &books).as_deref(), Some("1JN"));
+        }
+        let mut ambiguous = books.clone();
+        ambiguous[1].abbreviation = "同".into();
+        ambiguous[2].abbreviation = "同".into();
+        assert!(resolve_book_alias("同", &ambiguous).is_none());
     }
 
     #[test]

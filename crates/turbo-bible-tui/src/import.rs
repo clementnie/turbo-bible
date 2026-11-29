@@ -204,6 +204,11 @@ const CANON: &[Canon] = &[
     Canon { osis: "REV", name: "Revelation",      abbr: "Rev",     testament: "NT", ord: 66 },
 ];
 
+#[cfg(test)]
+pub(crate) fn canonical_book_codes() -> impl Iterator<Item = &'static str> {
+    CANON.iter().map(|entry| entry.osis)
+}
+
 /// Resolve a JSON `book` identifier to its canonical entry. Matches the
 /// OSIS code first, then the default English name; both case-insensitive.
 fn resolve_book(ident: &str) -> Option<&'static Canon> {

@@ -51,6 +51,13 @@ impl Book {
     pub fn display_name(&self) -> &str {
         self.full_name.as_deref().unwrap_or(&self.name)
     }
+
+    pub fn aliases(&self) -> impl Iterator<Item = (&str, u8)> {
+        [(&*self.name, 1), (&*self.abbreviation, 1), (&*self.code, 2)]
+            .into_iter()
+            .chain(self.full_name.as_deref().map(|name| (name, 1)))
+            .chain(crate::book_names::aliases(&self.code).map(|name| (name, 0)))
+    }
 }
 
 #[derive(Debug, Clone)]

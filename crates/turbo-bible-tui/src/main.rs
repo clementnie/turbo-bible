@@ -9,6 +9,7 @@
 //! [`docs/USAGE.md`]: https://github.com/mathiasror/turbo-bible/blob/main/docs/USAGE.md
 #![forbid(unsafe_code)]
 
+mod book_names;
 mod bookmark;
 mod bundled;
 mod config;
@@ -175,7 +176,7 @@ struct Args {
     #[arg(long)]
     translation: Option<String>,
 
-    /// Book to open initially (OSIS code). When provided, skips the splash.
+    /// Book to open initially (OSIS code, name, or abbreviation). When provided, skips the splash.
     #[arg(long)]
     book: Option<String>,
 
@@ -561,10 +562,10 @@ fn main() -> Result<()> {
     let mut guard = TerminalGuard::init()?;
     let final_pos: Option<Position>;
     let final_cursor_verse: i64;
-    let result = if let Some(book_code) = args.book.clone() {
-        if !books.iter().any(|b| b.code == book_code) {
-            bail!("book {book_code:?} is not in translation {translation:?}");
-        }
+    let result = if let Some(book) = &args.book {
+        let Some(book_code) = ui::goto::resolve_book_alias(book, &books) else {
+            bail!("book {book:?} is unknown or ambiguous in translation {translation:?}");
+        };
         let mut pos = Position {
             book: book_code,
             chapter: args.chapter,

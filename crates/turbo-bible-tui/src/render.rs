@@ -1,6 +1,7 @@
 //! Build the visual representation of a chapter: interleave headings, inject
 //! footnote markers, and produce a `Vec<Line>` ready for ratatui.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 
 use ratatui::style::{Modifier, Style};
@@ -317,7 +318,11 @@ pub fn render_passage_with_diff(
         let indent = if stacked { 0 } else { prefix_width };
         let body_w = width.saturating_sub(indent).min(MAX_BODY_WIDTH);
         let omitted = text.is_empty();
-        let body = if omitted { OMITTED_PLACEHOLDER } else { &text };
+        let body = if omitted {
+            tr(OMITTED_PLACEHOLDER)
+        } else {
+            &text
+        };
         let mut chunks: Vec<_> = word_wrap(body, body_w)
             .into_iter()
             .map(|body| (body, String::new()))

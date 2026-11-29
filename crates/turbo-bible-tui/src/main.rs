@@ -34,6 +34,7 @@ mod ui;
 mod update;
 mod worddiff;
 
+use crate::i18n::{tr, tr_format};
 use std::borrow::Cow;
 use std::io::{self, Stdout};
 use std::path::{Path, PathBuf};
@@ -391,7 +392,7 @@ impl DownloadKind {
     fn display_name(&self) -> &str {
         match self {
             Self::Translation { code, .. } => code,
-            Self::Xrefs => "cross-references",
+            Self::Xrefs => tr("cross-references"),
         }
     }
 }
@@ -570,7 +571,13 @@ fn main() -> Result<()> {
     let final_cursor_verse: i64;
     let result = if let Some(book) = &args.book {
         let Some(book_code) = ui::goto::resolve_book_alias(book, &books) else {
-            bail!("book {book:?} is unknown or ambiguous in translation {translation:?}");
+            bail!(
+                "{}",
+                tr_format(
+                    "book {0} is unknown or ambiguous in translation {1}",
+                    &[&format!("{book:?}"), &format!("{translation:?}")]
+                )
+            );
         };
         let mut pos = Position {
             book: book_code,
@@ -702,11 +709,10 @@ fn resolve_translation(
         return Ok(bundled::DEFAULT_TRANSLATION.to_string());
     }
     installed.first().cloned().ok_or_else(|| {
-        anyhow::anyhow!(
-            "No translations installed in {}. Run `turbo-bible install --force` \
-             to extract the bundled default.",
-            translations_dir.display()
-        )
+        anyhow::anyhow!("{}", tr_format(
+            "No translations installed in {0}. Run `turbo-bible install --force` to extract the bundled default.",
+            &[&translations_dir.display()],
+        ))
     })
 }
 
@@ -854,14 +860,16 @@ impl FetchErrorKind {
     /// knows which download broke; the full cause stays in the warnings trail.
     fn transient(self, name: &str) -> String {
         match self {
-            Self::CurlMissing => "curl not found \u{2014} install curl".to_string(),
-            Self::Network => {
-                format!("{name}: couldn't reach GitHub \u{2014} check your connection")
-            }
-            Self::Verification => {
-                format!("{name}: verification failed \u{2014} corrupt or stale download")
-            }
-            Self::Other => format!("Download of {name} failed"),
+            Self::CurlMissing => tr("curl not found \u{2014} install curl").to_string(),
+            Self::Network => tr_format(
+                "{0}: couldn't reach GitHub — check your connection",
+                &[&name],
+            ),
+            Self::Verification => tr_format(
+                "{0}: verification failed — corrupt or stale download",
+                &[&name],
+            ),
+            Self::Other => tr_format("Download of {0} failed", &[&name]),
         }
     }
 }
@@ -898,8 +906,8 @@ fn classify_fetch_error(e: &anyhow::Error) -> FetchErrorKind {
 fn download_outcome(name: &str, result: &DownloadResult) -> DownloadMessages {
     match result {
         DownloadResult::Ready => DownloadMessages {
-            warning: format!("{name} ready"),
-            transient: format!("{name} ready"),
+            warning: tr_format("{0} ready", &[&name]),
+            transient: tr_format("{0} ready", &[&name]),
         },
         DownloadResult::FetchFailed(e) => DownloadMessages {
             // The warning trail keeps the full cause; the in-TUI transient is
@@ -910,11 +918,11 @@ fn download_outcome(name: &str, result: &DownloadResult) -> DownloadMessages {
         },
         DownloadResult::RegisterFailed(e) => DownloadMessages {
             warning: format!("registering {name} failed: {e}"),
-            transient: format!("Could not open {name}"),
+            transient: tr_format("Could not open {0}", &[&name]),
         },
         DownloadResult::WorkerExited => DownloadMessages {
             warning: format!("download {name} failed: worker exited"),
-            transient: format!("Download of {name} failed"),
+            transient: tr_format("Download of {0} failed", &[&name]),
         },
     }
 }
@@ -1091,9 +1099,9 @@ fn download_label(name: &str, elapsed: Duration) -> String {
     // `dots` is `% 4`, so always 0..=3; the `try_from` (over a plain `as`)
     // dodges `clippy::cast_possible_truncation` and the `unwrap_or` is
     // unreachable — the value always fits a `usize`.
-    format!(
-        "-- Downloading {name}{} --",
-        ".".repeat(usize::try_from(dots).unwrap_or(0))
+    tr_format(
+        "-- Downloading {0}{1} --",
+        &[&name, &".".repeat(usize::try_from(dots).unwrap_or(0))],
     )
 }
 
@@ -1594,7 +1602,10 @@ fn close_with_jump(state: &mut LoopState, ctx: &mut AppCtx, p: Position) -> Resu
                 || state.panes[f].pos.book.clone(),
                 |b| b.short_display_name().to_owned(),
             );
-        state.set_transient(format!("Clamped to {name} {landed_ch}:{landed_v}"));
+        state.set_transient(tr_format(
+            "Clamped to {0} {1}:{2}",
+            &[&name, &landed_ch, &landed_v],
+        ));
     }
     state.bg = Bg::Reading;
     state.dialog = Dialog::None;
@@ -1676,7 +1687,7 @@ fn dispatch_dialog(state: &mut LoopState, ctx: &mut AppCtx, key: KeyEvent) -> Re
                 // "-- Downloading cross-references… --" pill takes the status
                 // slot, and the user re-opens `K` to read the landed refs.
                 if state.download.is_some() {
-                    state.set_transient("A download is already in progress");
+                    state.set_transient(tr("A download is already in progress"));
                 } else {
                     let dir = ctx.db.translations_dir().to_path_buf();
                     let (tx, rx) = std::sync::mpsc::channel();
@@ -1736,7 +1747,7 @@ fn dispatch_dialog(state: &mut LoopState, ctx: &mut AppCtx, key: KeyEvent) -> Re
                     // file; the connection is registered on the main thread
                     // when the result lands, so `Db` stays single-threaded.
                     if state.download.is_some() {
-                        state.set_transient("A download is already in progress");
+                        state.set_transient(tr("A download is already in progress"));
                     } else {
                         let dir = ctx.db.translations_dir().to_path_buf();
                         let (tx, rx) = std::sync::mpsc::channel();
@@ -1825,10 +1836,12 @@ fn open_compare_pane(
     origin: Option<String>,
 ) -> Result<()> {
     if !state.can_add_pane() {
-        state.set_transient_warn(format!(
-            "Too narrow — need {}+ cols (have {})",
-            ui::min_total_width(state.panes.len() + 1),
-            state.last_term_width
+        state.set_transient_warn(tr_format(
+            "Too narrow — need {0}+ cols (have {1})",
+            &[
+                &ui::min_total_width(state.panes.len() + 1),
+                &state.last_term_width,
+            ],
         ));
         return Ok(());
     }
@@ -1877,7 +1890,7 @@ fn open_compare_pane(
 /// pane, restores the user's sidebar preference.
 fn close_focused_pane(state: &mut LoopState, ctx: &mut AppCtx) -> Result<()> {
     if state.panes.len() <= 1 {
-        state.set_transient("Only one pane");
+        state.set_transient(tr("Only one pane"));
         return Ok(());
     }
     state.panes.remove(state.focus);
@@ -2000,7 +2013,7 @@ impl LoopState {
         // still opens: that "empty-ish" popup intentionally offers `d` to
         // download (kept from #67).
         if !can_fetch_xrefs && notes.is_empty() && xrefs.is_empty() {
-            self.set_transient("No cross-references for this verse");
+            self.set_transient(tr("No cross-references for this verse"));
             return;
         }
         self.dialog = Dialog::Footnote(FootnoteDialog::new(label, notes, xrefs, can_fetch_xrefs));
@@ -2043,9 +2056,9 @@ impl LoopState {
         // otherwise press `y`, see nothing, and learn it failed after quitting
         // (issue #66, finding #9).
         match result {
-            Ok(()) => self.set_transient(format!("Copied {label}")),
+            Ok(()) => self.set_transient(tr_format("Copied {0}", &[&label])),
             Err(e) => {
-                self.set_transient_warn(format!("Copy failed: {e}"));
+                self.set_transient_warn(tr_format("Copy failed: {0}", &[&e]));
                 ctx.warnings.push(format!("clipboard set: {e}"));
             }
         }
@@ -2112,9 +2125,9 @@ impl LoopState {
         );
         self.panes[self.focus].visual_anchor = None;
         self.set_transient(if added {
-            format!("Bookmarked {label}")
+            tr_format("Bookmarked {0}", &[&label])
         } else {
-            format!("Removed bookmark {label}")
+            tr_format("Removed bookmark {0}", &[&label])
         });
     }
 
@@ -2201,7 +2214,7 @@ impl LoopState {
     fn repeat_search_action(&mut self, ctx: &mut AppCtx, forward: bool) -> Result<()> {
         let Some(q) = self.last_query.clone() else {
             // No `/`-search has run yet — vim's E35 (issue #66, finding #10).
-            self.set_transient_warn("No previous search");
+            self.set_transient_warn(tr("No previous search"));
             return Ok(());
         };
         let f = self.focus;
@@ -2210,7 +2223,7 @@ impl LoopState {
             repeat_search(ctx.db, &q, &pane.pos, pane.cursor_verse, forward)
         };
         let Some((p, wrapped)) = outcome else {
-            self.set_transient_warn("Pattern not found");
+            self.set_transient_warn(tr("Pattern not found"));
             return Ok(());
         };
         {
@@ -2234,9 +2247,9 @@ impl LoopState {
         // Mirror vim's wrap message so the user knows `n`/`N` looped around.
         if wrapped {
             self.set_transient(if forward {
-                "search hit BOTTOM, continuing at TOP"
+                tr("search hit BOTTOM, continuing at TOP")
             } else {
-                "search hit TOP, continuing at BOTTOM"
+                tr("search hit TOP, continuing at BOTTOM")
             });
         }
         Ok(())
@@ -2296,9 +2309,9 @@ fn dispatch_reading(
                     // compare-pane "Too narrow" refusal — both are
                     // "you asked, can't, here's why".
                     let need = ui::sidebar_min_width(state.max_reading_width);
-                    state.set_transient_warn(format!(
-                        "Too narrow for sidebar \u{2014} need {need}+ cols (have {})",
-                        state.last_term_width
+                    state.set_transient_warn(tr_format(
+                        "Too narrow for sidebar — need {0}+ cols (have {1})",
+                        &[&need, &state.last_term_width],
                     ));
                 }
             }
@@ -2331,9 +2344,11 @@ fn dispatch_reading(
             // the context-aware `Ctrl-W q` "Only one pane" message.
             state.compare_word_diff = !state.compare_word_diff;
             let msg = match (state.compare_word_diff, state.panes.len() >= 2) {
-                (true, true) => "Word diff on",
-                (true, false) => "Word diff on \u{2014} open a compare pane (Ctrl-W v) to see it",
-                (false, _) => "Word diff off",
+                (true, true) => tr("Word diff on"),
+                (true, false) => {
+                    tr("Word diff on \u{2014} open a compare pane (Ctrl-W v) to see it")
+                }
+                (false, _) => tr("Word diff off"),
             };
             state.set_transient(msg);
         }
@@ -2362,8 +2377,8 @@ fn dispatch_reading(
                 // the edge so the key doesn't feel broken (issue #66, finding
                 // #21). Per-verse j/k clamping stays silent (vim convention).
                 ActionResult::Boundary(edge) => state.set_transient(match edge {
-                    CanonEdge::Start => "Start of the Bible",
-                    CanonEdge::End => "End of the Bible",
+                    CanonEdge::Start => tr("Start of the Bible"),
+                    CanonEdge::End => tr("End of the Bible"),
                 }),
                 ActionResult::Continue => {}
             }
@@ -2396,25 +2411,25 @@ fn build_bookmarks_set(
 
 fn mode_tag_for(state: &LoopState) -> Cow<'static, str> {
     match &state.dialog {
-        Dialog::Goto(_) => Cow::Borrowed("-- GOTO --"),
-        Dialog::Find(_) => Cow::Borrowed("-- FIND --"),
-        Dialog::Footnote(_) => Cow::Borrowed("-- XREFS --"),
-        Dialog::Help(_) => Cow::Borrowed("-- HELP --"),
-        Dialog::Bookmarks(_) => Cow::Borrowed("-- BOOKMARKS --"),
-        Dialog::Translations(_) => Cow::Borrowed("-- TRANSLATIONS --"),
+        Dialog::Goto(_) => Cow::Borrowed(tr("-- GOTO --")),
+        Dialog::Find(_) => Cow::Borrowed(tr("-- FIND --")),
+        Dialog::Footnote(_) => Cow::Borrowed(tr("-- XREFS --")),
+        Dialog::Help(_) => Cow::Borrowed(tr("-- HELP --")),
+        Dialog::Bookmarks(_) => Cow::Borrowed(tr("-- BOOKMARKS --")),
+        Dialog::Translations(_) => Cow::Borrowed(tr("-- TRANSLATIONS --")),
         Dialog::None => match &state.bg {
             Bg::Splash(s) => match s.mode {
-                crate::ui::splash::SplashMode::Normal => Cow::Borrowed("-- NORMAL --"),
-                crate::ui::splash::SplashMode::Filter => Cow::Borrowed("-- FILTER --"),
+                crate::ui::splash::SplashMode::Normal => Cow::Borrowed(tr("-- NORMAL --")),
+                crate::ui::splash::SplashMode::Filter => Cow::Borrowed(tr("-- FILTER --")),
             },
             // A persistent cue tells the reader why the sidebar is (or isn't)
             // there: NOREFS = toggled off, NARROW = wanted but the terminal is
             // too narrow to fit it. Both are absent when it's actually visible.
             Bg::Reading => {
                 let base = if state.focused().visual_anchor.is_some() {
-                    "VISUAL"
+                    tr("VISUAL")
                 } else {
-                    "NORMAL"
+                    tr("NORMAL")
                 };
                 // In a compare split, show which pane is focused (e.g. "2/3");
                 // otherwise the sidebar cue (NARROW = too narrow, NOREFS =
@@ -2424,9 +2439,9 @@ fn mode_tag_for(state: &LoopState) -> Cow<'static, str> {
                 } else if state.sidebar_visible() {
                     String::new()
                 } else if state.show_sidebar {
-                    " | NARROW".to_string()
+                    tr(" | NARROW").to_string()
                 } else {
-                    " | NOREFS".to_string()
+                    tr(" | NOREFS").to_string()
                 };
                 // showcmd: the in-progress count/chord (vim's last-line cue),
                 // so a pending `5` or `g` is visible rather than silent (#66 #7).
@@ -3282,7 +3297,7 @@ fn click_in_statusbar(x: u16, status: &[Shortcut<'_>]) -> Option<KeyEvent> {
         // into `u16` for screen column math is safe in practice; the
         // try_from clamps in the unreachable case where it isn't.
         let key_len = u16::try_from(s.key.chars().count()).unwrap_or(u16::MAX);
-        let action_len = u16::try_from(text::display_width(s.action)).unwrap_or(u16::MAX);
+        let action_len = u16::try_from(text::display_width(tr(s.action))).unwrap_or(u16::MAX);
         let block = key_len + 1 + action_len + 2;
         if x >= col && x < col + block {
             return shortcut_label_to_key(s.key);

@@ -1,5 +1,6 @@
 //! Help dialog (F1) — keymap cheat sheet.
 
+use crate::i18n::tr;
 use std::cell::Cell;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -237,7 +238,7 @@ impl HelpDialog {
                     seen_section = true;
                     content.push(Line::from(vec![
                         Span::styled("  ", bg),
-                        Span::styled((*name).to_string(), header),
+                        Span::styled(tr(name), header),
                     ]));
                     is_section.push(true);
                 }
@@ -245,19 +246,31 @@ impl HelpDialog {
                     content.push(Line::from(vec![
                         Span::styled("    ", bg),
                         Span::styled(format!("{k:<22}"), key),
-                        Span::styled((*desc).to_string(), label),
+                        Span::styled(tr(desc), label),
                     ]));
                     is_section.push(false);
                 }
                 Note(text) => {
                     content.push(Line::from(vec![
                         Span::styled("    ", bg),
-                        Span::styled((*text).to_string(), note),
+                        Span::styled(tr(text), note),
                     ]));
                     is_section.push(false);
                 }
             }
         }
+        content.push(Line::from(Span::styled(" ", bg)));
+        is_section.push(false);
+        content.push(Line::from(Span::styled(
+            format!("  {}", tr("Settings")),
+            header,
+        )));
+        is_section.push(true);
+        content.push(Line::from(Span::styled(
+            format!("    {}", tr("Set interface_language in config.toml.")),
+            note,
+        )));
+        is_section.push(false);
         (content, is_section)
     }
 
@@ -265,7 +278,7 @@ impl HelpDialog {
         let w: u16 = outer.width.saturating_sub(6).min(64);
         let h: u16 = outer.height.saturating_sub(4).min(30);
         let area = dialog::center(outer, w, h);
-        let inner = dialog::draw_modal_dialog(outer, area, "Help", buf);
+        let inner = dialog::draw_modal_dialog(outer, area, tr("Help"), buf);
 
         let bg = Style::new().bg(theme::blue());
         let (content, is_section) = self.build_content_lines();
@@ -302,9 +315,9 @@ impl HelpDialog {
         let mut footer: Vec<Span<'static>> = vec![
             Span::styled("  ", bg),
             Span::styled("\u{2191}\u{2193}/j k ", key_f),
-            Span::styled("scroll  ", dim),
+            Span::styled(tr("scroll  "), dim),
             Span::styled("Esc / Enter ", key_f),
-            Span::styled("cancel", dim),
+            Span::styled(tr("cancel"), dim),
         ];
         // Only show scroll arrows when the content actually overflows the body
         // (content_height <= viewport_height ⇒ no indicator at all).
@@ -316,7 +329,10 @@ impl HelpDialog {
             indicator.push('\u{25BC}');
         }
         if !indicator.is_empty() {
-            let used: usize = footer.iter().map(|s| s.content.chars().count()).sum();
+            let used: usize = footer
+                .iter()
+                .map(|s| crate::text::display_width(&s.content))
+                .sum();
             let ind = format!(" {indicator} ");
             let pad = (inner.width as usize)
                 .saturating_sub(used)

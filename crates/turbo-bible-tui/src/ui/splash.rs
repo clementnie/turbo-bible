@@ -7,6 +7,7 @@
 // renaming them to satisfy clippy would obscure intent.
 #![allow(clippy::similar_names)]
 
+use crate::i18n::{tr, tr_format};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -694,13 +695,13 @@ impl SplashView {
         // The trailing blank below still separates it from Continue / columns.
         lines.push(blank_line(inner_w, styles.bg));
         let mode_label = match self.mode {
-            SplashMode::Normal => " NORMAL ",
-            SplashMode::Filter => " FILTER ",
+            SplashMode::Normal => tr(" NORMAL "),
+            SplashMode::Filter => tr(" FILTER "),
         };
         let filter_display = if self.filter.is_empty() {
             match self.mode {
-                SplashMode::Filter => " (type to filter) ".to_string(),
-                SplashMode::Normal => " press / to filter ".to_string(),
+                SplashMode::Filter => tr(" (type to filter) ").to_string(),
+                SplashMode::Normal => tr(" press / to filter ").to_string(),
             }
         } else {
             format!(" {} ", self.filter)
@@ -738,7 +739,7 @@ impl SplashView {
         // Give the input a deliberate width (mode pill + a cushion) so the
         // field doesn't pinch around short queries like "jo": pad the well's
         // own background out to `well_target`, then close the right rim.
-        let well_target = mode_label.chars().count() + 32;
+        let well_target = display_width(mode_label) + 32;
         let well_used = display_width(&filter_display) + cursor_extra;
         if well_used < well_target {
             filter_row.push(Span::styled(
@@ -749,7 +750,7 @@ impl SplashView {
         filter_row.push(Span::styled("\u{2595}", input_edge_right));
         // Lead = "  " + ▌ + mode + ▐ + "  " + ▏ = mode + 7; then the well and
         // the closing ▕ (1). Fill the rest of the row with the desktop bg.
-        let used = mode_label.chars().count() + 7 + well_used.max(well_target) + 1;
+        let used = display_width(mode_label) + 7 + well_used.max(well_target) + 1;
         if used < inner_w {
             filter_row.push(Span::styled(" ".repeat(inner_w - used), styles.bg));
         }
@@ -769,7 +770,7 @@ impl SplashView {
         let on = self.on_continue;
         let row_style = if on { styles.sel } else { styles.label };
         let mark = if on { "  \u{25B8} " } else { "    " };
-        let content = format!("Continue: {label_str}");
+        let content = tr_format("Continue: {0}", &[&label_str]);
         let used = mark.chars().count() + display_width(&content);
         let pad = inner_w.saturating_sub(used);
         lines.push(Line::from(vec![
@@ -893,7 +894,7 @@ impl SplashView {
         // a droppable "(N total)" suffix so the budgeter can shed the suffix as
         // a unit rather than clip it mid-token.
         let (count_core, count_suffix) = if self.on_continue {
-            ("Continue".to_string(), String::new())
+            (tr("Continue").to_string(), String::new())
         } else {
             let entries_focused = match self.focus {
                 SplashColumn::OT => entries_ot,
@@ -905,7 +906,10 @@ impl SplashView {
             } else {
                 self.current_cursor() + 1
             };
-            (format!("{cur}/{len}"), format!(" ({total_count} total)"))
+            (
+                format!("{cur}/{len}"),
+                tr_format(" ({0} total)", &[&total_count]),
+            )
         };
         // The in-dialog footer carries only what's unique to this dialog —
         // splash-local motions and the live cursor/total readout. Global
@@ -914,17 +918,17 @@ impl SplashView {
         // budgeter drops from the end when the line would overflow.
         let groups: &[(&str, &str)] = match self.mode {
             SplashMode::Normal => &[
-                ("j k ", "move  "),
-                ("h l Tab ", "column  "),
-                ("gg G ", "ends  "),
-                ("/ ", "filter  "),
-                ("t ", "translation  "),
+                ("j k ", tr("move  ")),
+                ("h l Tab ", tr("column  ")),
+                ("gg G ", tr("ends  ")),
+                ("/ ", tr("filter  ")),
+                ("t ", tr("translation  ")),
             ],
             SplashMode::Filter => &[
-                ("type ", "to filter  "),
-                ("Enter ", "done  "),
-                ("Esc ", "cancel  "),
-                ("Ctrl-U ", "clear  "),
+                (tr("type "), tr("to filter  ")),
+                ("Enter ", tr("done  ")),
+                ("Esc ", tr("cancel  ")),
+                ("Ctrl-U ", tr("clear  ")),
             ],
         };
         lines.push(assemble_footer(
@@ -949,8 +953,8 @@ fn assemble_footer(
     styles: &RenderStyles,
 ) -> Line<'static> {
     const LEAD: usize = 2;
-    let core_w = count_core.chars().count();
-    let suffix_w = count_suffix.chars().count();
+    let core_w = display_width(count_core);
+    let suffix_w = display_width(count_suffix);
     // Never start a `(…)` we can't close: show the suffix only if it fits
     // alongside the core.
     let show_suffix = !count_suffix.is_empty() && LEAD + core_w + suffix_w <= inner_w;
@@ -959,7 +963,7 @@ fn assemble_footer(
     let mut spans: Vec<Span<'static>> = vec![Span::styled(" ".repeat(LEAD), styles.bg)];
     let mut groups_w = 0;
     for (k, l) in groups {
-        let gw = k.chars().count() + l.chars().count();
+        let gw = display_width(k) + display_width(l);
         if LEAD + groups_w + gw + count_w > inner_w {
             break; // drop this group and every lower-priority one after it
         }
@@ -1095,7 +1099,7 @@ fn scroll_for(cursor: usize, total: usize, visible: usize) -> usize {
 }
 
 fn left_padded(s: &str, width: usize) -> String {
-    let used = s.chars().count();
+    let used = display_width(s);
     if used >= width {
         s.chars().take(width).collect()
     } else {
@@ -1176,6 +1180,9 @@ fn render_entry_cell(
 /// Unknown languages fall back to English so the labels are always intelligible
 /// alongside the (also-English) Book names which serve as a baseline.
 fn testament_labels(code: &str) -> (&'static str, &'static str) {
+    if crate::i18n::explicit_language().is_some() {
+        return (tr("Old Testament"), tr("New Testament"));
+    }
     let lang = code.split('-').next().unwrap_or("");
     match lang {
         "es" => ("Antiguo Testamento", "Nuevo Testamento"),

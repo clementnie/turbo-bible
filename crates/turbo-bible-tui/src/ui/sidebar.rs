@@ -2,6 +2,7 @@
 //! `r`-style heading) for the current section, plus all footnotes and
 //! cross-references attached to the cursor verse. Auto-follows the cursor.
 
+use crate::i18n::{tr, tr_format};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -32,7 +33,7 @@ impl Widget for SidebarView<'_> {
         // border — stays the unambiguous primary surface. The demotion is
         // carried by border COLOUR; both panes use a single-line frame (only
         // the modal dialogs use the heavier double border).
-        let title = " References ";
+        let title = tr(" References ");
         let block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Plain)
@@ -98,10 +99,12 @@ fn build_lines(
     // Verse label header — in visual mode show the whole range so the user
     // can see how many verses they have selected without doing arithmetic.
     let verse_label = match selection {
-        Some((s, e)) if s != e => format!(
-            " {}  ({} verses)",
-            crate::reference::format_range(&p.book_abbrev, p.chapter, s, e, &p.translation),
-            e - s + 1
+        Some((s, e)) if s != e => tr_format(
+            " {0}  ({1} verses)",
+            &[
+                &crate::reference::format_range(&p.book_abbrev, p.chapter, s, e, &p.translation),
+                &(e - s + 1),
+            ],
         ),
         _ => format!(
             " {}",
@@ -118,7 +121,7 @@ fn build_lines(
 
     // 1) Parallel passage
     if let Some(parallel) = parallel {
-        lines.push(Line::from(Span::styled(" Parallel passage", header)));
+        lines.push(Line::from(Span::styled(tr(" Parallel passage"), header)));
         lines.push(Line::from(vec![
             Span::styled("   ", bg),
             Span::styled(parallel.text.clone(), dim),
@@ -136,7 +139,7 @@ fn build_lines(
     // 2) Footnotes (table currently unpopulated — see db::load_footnotes).
     let f_notes: Vec<_> = notes.iter().filter(|n| n.kind == "f").collect();
     if !f_notes.is_empty() {
-        lines.push(Line::from(Span::styled(" Footnotes", header)));
+        lines.push(Line::from(Span::styled(tr(" Footnotes"), header)));
         for n in &f_notes {
             lines.push(Line::from(vec![
                 Span::styled("   ", bg),
@@ -156,7 +159,7 @@ fn build_lines(
         .take(SIDEBAR_XREF_CAP)
         .collect();
     if !xrefs.is_empty() {
-        lines.push(Line::from(Span::styled(" Cross-references", header)));
+        lines.push(Line::from(Span::styled(tr(" Cross-references"), header)));
         for x in &xrefs {
             lines.push(Line::from(vec![
                 Span::styled("   \u{2192} ", xref_style),
@@ -168,7 +171,7 @@ fn build_lines(
 
     if notes.is_empty() && xrefs.is_empty() && parallel.is_none() {
         lines.push(Line::from(Span::styled(
-            " (nothing for this verse)",
+            tr(" (nothing for this verse)"),
             Style::new()
                 .fg(theme::light_grey())
                 .bg(theme::blue())

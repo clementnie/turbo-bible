@@ -63,6 +63,18 @@ pub fn word_wrap(text: &str, max_width: usize) -> Vec<String> {
     lines
 }
 
+/// The longest prefix that fits without cutting a grapheme.
+pub fn prefix_at_width(text: &str, width: usize) -> &str {
+    let mut remaining = width;
+    for (start, grapheme) in text.grapheme_indices(true) {
+        let Some(next) = remaining.checked_sub(display_width(grapheme)) else {
+            return &text[..start];
+        };
+        remaining = next;
+    }
+    text
+}
+
 /// Lowercase `s` and strip the Latin diacritics present in the corpus, so an
 /// un-accented query resolves the same way FTS5 search does. The Find index is
 /// built `tokenize='unicode61 remove_diacritics 1'`, which folds both case and

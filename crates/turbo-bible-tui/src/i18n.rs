@@ -72,10 +72,19 @@ pub fn explicit_language() -> Option<Language> {
     LOCALE.get().copied().flatten()
 }
 
+// Fields may be quoted to make leading and trailing display spaces visible.
+fn catalog_field(value: &'static str) -> &'static str {
+    value
+        .strip_prefix('"')
+        .and_then(|field| field.strip_suffix('"'))
+        .unwrap_or(value)
+}
+
 fn parse_catalog(source: &'static str) -> HashMap<&'static str, &'static str> {
     source
         .lines()
         .filter_map(|line| line.split_once('\t'))
+        .map(|(key, value)| (catalog_field(key), catalog_field(value)))
         .filter(|(_, value)| !value.trim().is_empty())
         .collect()
 }
@@ -94,6 +103,32 @@ pub fn tr(english: &'static str) -> &'static str {
         .unwrap_or(english)
 }
 
+/// Substitute numbered parameters in one pass. Parameter text is emitted
+/// literally, so it can itself contain braces, whitespace, or non-Latin text.
+pub fn tr_format(english: &'static str, args: &[&dyn std::fmt::Display]) -> String {
+    use std::fmt::Write;
+    let mut template = tr(english);
+    let mut output = String::with_capacity(template.len());
+    while let Some((prefix, placeholder)) = template.split_once('{') {
+        output.push_str(prefix);
+        let Some((index, rest)) = placeholder.split_once('}') else {
+            output.push('{');
+            template = placeholder;
+            break;
+        };
+        if let Some(arg) = index.parse::<usize>().ok().and_then(|i| args.get(i)) {
+            let _ = write!(output, "{arg}");
+        } else {
+            output.push('{');
+            output.push_str(index);
+            output.push('}');
+        }
+        template = rest;
+    }
+    output.push_str(template);
+    output
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +143,40 @@ mod tests {
         }
         assert_eq!(system_language("C.UTF-8"), Language::En);
         assert_eq!(system_language("de_DE"), Language::En);
+    }
+
+    #[test]
+    fn chinese_catalogs_have_matching_keys_and_template_parameters() {
+        let sources = [
+            include_str!("locales/zh-CN.tsv"),
+            include_str!("locales/zh-TW.tsv"),
+        ];
+        let catalogs = sources.map(parse_catalog);
+        assert_eq!(catalogs[0].len(), catalogs[1].len());
+        for (source, catalog) in sources.iter().zip(&catalogs) {
+            assert_eq!(
+                source.lines().count(),
+                catalog.len(),
+                "duplicate or empty message"
+            );
+        }
+        fn parameters(template: &str) -> Vec<usize> {
+            let mut values: Vec<_> = template
+                .split('{')
+                .skip(1)
+                .map(|part| part.split_once('}').unwrap().0.parse::<usize>().unwrap())
+                .collect();
+            values.sort_unstable();
+            values
+        }
+        for (english, simplified) in &catalogs[0] {
+            let traditional = catalogs[1]
+                .get(english)
+                .expect("Traditional Chinese message missing");
+            assert_eq!(parameters(english), parameters(simplified), "{english}");
+            assert_eq!(parameters(english), parameters(traditional), "{english}");
+        }
+        assert_eq!(tr_format("{1}: {0}", &[&"{1}", &"示例"]), "示例: {1}");
     }
 
     #[test]

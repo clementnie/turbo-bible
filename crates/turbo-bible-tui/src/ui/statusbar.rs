@@ -1,5 +1,7 @@
 //! Bottom status bar showing F-key shortcuts and a vim-style mode indicator.
 
+use crate::i18n::tr;
+use crate::text::display_width;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -9,8 +11,8 @@ use ratatui::widgets::{Paragraph, Widget};
 use crate::theme;
 
 pub struct Shortcut<'a> {
-    pub key: &'a str,    // e.g. "F1"
-    pub action: &'a str, // e.g. "Help"
+    pub key: &'a str,         // e.g. "F1"
+    pub action: &'static str, // e.g. "Help"
 }
 
 /// Render shortcuts left-aligned. If `mode_tag` is non-empty, draw it
@@ -34,7 +36,7 @@ pub fn render(items: &[Shortcut<'_>], area: Rect, buf: &mut Buffer, mode_tag: &s
     // shares the standard cyan pill.
     let (pill_fg, pill_fill) = if warn {
         (theme::bright_white(), theme::hotkey_red())
-    } else if mode_tag.contains("VISUAL") {
+    } else if mode_tag.contains(tr("VISUAL")) {
         (theme::black(), theme::yellow())
     } else {
         (theme::black(), theme::mode_pill_bg())
@@ -70,7 +72,7 @@ pub fn render(items: &[Shortcut<'_>], area: Rect, buf: &mut Buffer, mode_tag: &s
     let pill_width = if mode_tag.is_empty() {
         0
     } else {
-        mode_text.chars().count() + 2
+        display_width(&mode_text) + 2
     };
     let keys_budget = total.saturating_sub(pill_width);
 
@@ -83,12 +85,12 @@ pub fn render(items: &[Shortcut<'_>], area: Rect, buf: &mut Buffer, mode_tag: &s
     for s in items {
         // " " (in the key span's trailing format) + key + " action  ":
         // key + action + 3 cells.
-        let entry_w = s.key.chars().count() + s.action.chars().count() + 3;
+        let entry_w = display_width(s.key) + display_width(tr(s.action)) + 3;
         if used + entry_w > keys_budget {
             break; // elide this entry (and the rest) to protect the pill
         }
         spans.push(Span::styled(s.key.to_string(), key));
-        spans.push(Span::styled(format!(" {}  ", s.action), base));
+        spans.push(Span::styled(format!(" {}  ", tr(s.action)), base));
         used += entry_w;
     }
 

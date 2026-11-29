@@ -152,9 +152,9 @@ pub const fn upgrade_hint(method: InstallMethod) -> &'static str {
 
 /// The full banner line, e.g. `Update available: v0.2.0 · brew upgrade turbo-bible`.
 pub fn banner_text(latest: &Version, method: InstallMethod) -> String {
-    format!(
-        "Update available: {latest} \u{00b7} {}",
-        upgrade_hint(method)
+    crate::i18n::tr_format(
+        "Update available: {0} · {1}",
+        &[latest, &upgrade_hint(method)],
     )
 }
 

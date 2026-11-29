@@ -6,6 +6,7 @@
 //! dataset hasn't been downloaded yet, the popup instead offers a one-key
 //! (`d`) fetch affordance — see `can_fetch_xrefs`.
 
+use crate::i18n::{tr, tr_format};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -167,7 +168,7 @@ impl FootnoteDialog {
         // Titled "Cross-references" rather than "Notes": the footnote table is
         // never populated (no upstream source), so the popup only ever shows
         // cross-references in practice (issue #66, finding #22).
-        let title = format!("Cross-references for {}", self.verse_label);
+        let title = tr_format("Cross-references for {0}", &[&self.verse_label]);
         let inner = dialog::draw_modal_dialog(outer, area, &title, buf);
 
         let bg = Style::new().bg(theme::blue());
@@ -205,9 +206,9 @@ impl FootnoteDialog {
         // but no upstream source populates the table at the pinned commit).
         for fn_ in &self.footnotes {
             let kind = if fn_.kind == "x" {
-                "Cross-ref"
+                tr("Cross-ref")
             } else {
-                "Footnote"
+                tr("Footnote")
             };
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
@@ -228,7 +229,7 @@ impl FootnoteDialog {
         if !self.xrefs.is_empty() {
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
-                Span::styled("Cross-references:".to_string(), header_style),
+                Span::styled(tr("Cross-references:").to_string(), header_style),
             ]));
             for (xi, xref) in self.xrefs.iter().enumerate() {
                 entry_idx.push(lines.len());
@@ -249,18 +250,18 @@ impl FootnoteDialog {
             // handled in `handle`.
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
-                Span::styled("Cross-references aren't downloaded yet.", body_style),
+                Span::styled(tr("Cross-references aren't downloaded yet."), body_style),
             ]));
             lines.push(blank());
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
-                Span::styled("Fetch them? (~6 MB)", body_style),
+                Span::styled(tr("Fetch them? (~6 MB)"), body_style),
             ]));
         } else if empty {
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
                 Span::styled(
-                    "(no notes or cross-references on this verse)",
+                    tr("(no notes or cross-references on this verse)"),
                     Style::new()
                         .fg(theme::light_grey())
                         .bg(theme::blue())
@@ -299,27 +300,27 @@ impl FootnoteDialog {
             vec![
                 Span::styled("  ", bg),
                 Span::styled("d ", key_style),
-                Span::styled("fetch   ", dim),
+                Span::styled(tr("fetch   "), dim),
                 Span::styled("Esc ", key_style),
-                Span::styled("cancel", dim),
+                Span::styled(tr("cancel"), dim),
             ]
         } else if empty {
             vec![
                 Span::styled("  ", bg),
                 Span::styled("Esc ", key_style),
-                Span::styled("cancel", dim),
+                Span::styled(tr("cancel"), dim),
             ]
         } else {
             vec![
                 Span::styled("  ", bg),
                 Span::styled("Enter ", key_style),
-                Span::styled("follow   ", dim),
+                Span::styled(tr("follow   "), dim),
                 Span::styled("s ", key_style),
-                Span::styled("split   ", dim),
+                Span::styled(tr("split   "), dim),
                 Span::styled("\u{2191}\u{2193}/j k ", key_style),
-                Span::styled("navigate   ", dim),
+                Span::styled(tr("navigate   "), dim),
                 Span::styled("Esc ", key_style),
-                Span::styled("cancel", dim),
+                Span::styled(tr("cancel"), dim),
             ]
         };
 

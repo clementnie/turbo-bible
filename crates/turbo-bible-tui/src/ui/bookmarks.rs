@@ -2,6 +2,7 @@
 //! sorted in canon order, each with a verse-text preview. `j`/`k` navigate,
 //! `Enter` jumps, `d` deletes.
 
+use crate::i18n::{tr, tr_format};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -185,7 +186,7 @@ impl BookmarksDialog {
         // subtitle below the frame does that job in natural-language voice.
         // Showing `Bookmarks (3)` and `3 saved verses` would double-count
         // the same fact across two adjacent rows.
-        let inner = dialog::draw_modal_dialog(outer, area, "Bookmarks", buf);
+        let inner = dialog::draw_modal_dialog(outer, area, tr("Bookmarks"), buf);
 
         let bg = Style::new().bg(theme::blue());
         let dim = Style::new().fg(theme::light_grey()).bg(theme::blue());
@@ -213,14 +214,14 @@ impl BookmarksDialog {
 
         let mut lines: Vec<Line<'static>> = Vec::new();
         if !self.items.is_empty() {
-            let noun = if self.items.len() == 1 {
-                "verse"
+            let summary = if self.items.len() == 1 {
+                "{0} saved verse"
             } else {
-                "verses"
+                "{0} saved verses"
             };
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
-                Span::styled(format!("{} saved {noun}", self.items.len()), dim),
+                Span::styled(tr_format(summary, &[&self.items.len()]), dim),
             ]));
         }
         lines.push(blank());
@@ -229,11 +230,11 @@ impl BookmarksDialog {
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
                 Span::styled(
-                    "(no bookmarks yet — press ",
+                    tr("(no bookmarks yet — press "),
                     dim.add_modifier(Modifier::ITALIC),
                 ),
                 Span::styled("b ", header),
-                Span::styled("on a verse to add)", dim.add_modifier(Modifier::ITALIC)),
+                Span::styled(tr("on a verse to add)"), dim.add_modifier(Modifier::ITALIC)),
             ]));
         } else {
             // Rows for cells = inner height − used-so-far − (blank + footer).
@@ -270,7 +271,7 @@ impl BookmarksDialog {
                 if let Some(text) = &row.preview {
                     let indent = 6usize;
                     let snippet = truncate_chars(text, inner_w.saturating_sub(indent).max(8));
-                    let prev_used = indent + snippet.chars().count();
+                    let prev_used = indent + crate::text::display_width(&snippet);
                     lines.push(Line::from(vec![
                         Span::styled(" ".repeat(indent), slab),
                         Span::styled(snippet, if on { sel_preview } else { dim }),
@@ -291,19 +292,19 @@ impl BookmarksDialog {
             vec![
                 Span::styled("  ", bg),
                 Span::styled("Esc ", key_style),
-                Span::styled("cancel", dim),
+                Span::styled(tr("cancel"), dim),
             ]
         } else {
             vec![
                 Span::styled("  ", bg),
                 Span::styled("Enter ", key_style),
-                Span::styled("jump  ", dim),
+                Span::styled(tr("jump  "), dim),
                 Span::styled("d ", key_style),
-                Span::styled("delete  ", dim),
+                Span::styled(tr("delete  "), dim),
                 Span::styled("\u{2191}\u{2193}/j k ", key_style),
-                Span::styled("navigate  ", dim),
+                Span::styled(tr("navigate  "), dim),
                 Span::styled("Esc ", key_style),
-                Span::styled("cancel", dim),
+                Span::styled(tr("cancel"), dim),
             ]
         };
         lines.push(Line::from(footer));
@@ -316,10 +317,10 @@ impl BookmarksDialog {
 /// when the text is cut.
 fn truncate_chars(s: &str, max: usize) -> String {
     let flat = s.replace('\n', " ");
-    if flat.chars().count() <= max {
+    if crate::text::display_width(&flat) <= max {
         return flat;
     }
-    let mut out: String = flat.chars().take(max.saturating_sub(1)).collect();
+    let mut out = crate::text::prefix_at_width(&flat, max.saturating_sub(1)).to_owned();
     out.push('\u{2026}');
     out
 }

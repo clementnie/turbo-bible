@@ -1,6 +1,9 @@
 //! Find dialog (F3 / `/`). FTS5 search with live results.
 
+use crate::i18n::{tr, tr_format};
+use crate::text::{prefix_at_width, word_wrap};
 use std::cell::{Cell, RefCell};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
@@ -125,7 +128,7 @@ impl FindDialog {
             }
             Err(e) => {
                 self.results.clear();
-                self.error = Some(format!("{e}"));
+                self.error = Some(tr_format("Search failed: {0}", &[&e]));
             }
         }
     }
@@ -141,7 +144,7 @@ impl FindDialog {
         let w: u16 = outer.width.saturating_sub(6).min(90);
         let h: u16 = outer.height.saturating_sub(4).min(22);
         let area = dialog::center(outer, w, h);
-        let inner = dialog::draw_modal_dialog(outer, area, "Find (full-text)", buf);
+        let inner = dialog::draw_modal_dialog(outer, area, tr("Find (full-text)"), buf);
 
         let bg = Style::new().bg(theme::blue());
         let label = Style::new().fg(theme::bright_white()).bg(theme::blue());
@@ -160,12 +163,12 @@ impl FindDialog {
         let mut lines: Vec<Line<'static>> = Vec::with_capacity(inner.height as usize);
         lines.push(blank());
         // Shared sunken input field — frames/pads/cursors identically to Goto.
-        let find_label = "  Find: ";
+        let find_label = tr("  Find: ");
         // 2-cell inset before the inner right border — same rule as Goto so
         // both input fields end at the same margin.
         let field_w = u16::try_from(
             (inner.width as usize)
-                .saturating_sub(find_label.chars().count())
+                .saturating_sub(crate::text::display_width(find_label))
                 .saturating_sub(2),
         )
         .unwrap_or(0);
@@ -178,7 +181,7 @@ impl FindDialog {
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
                 Span::styled(
-                    "\u{2192} (type to search, e.g. \"love\", \"kingdom of God\")",
+                    tr("\u{2192} (type to search, e.g. \"love\", \"kingdom of God\")"),
                     Style::new()
                         .fg(theme::yellow())
                         .bg(theme::blue())
@@ -319,7 +322,7 @@ impl FindDialog {
             lines.push(Line::from(vec![
                 Span::styled("  ", bg),
                 Span::styled(
-                    "(no matches)",
+                    tr("(no matches)"),
                     Style::new()
                         .fg(theme::light_grey())
                         .bg(theme::blue())
@@ -341,28 +344,31 @@ impl FindDialog {
         // otherwise just Esc cancel, so the footer doesn't promise actions the
         // empty (no-matches) state can't deliver — mirrors the footnote popup.
         let mut footer = if self.results.is_empty() {
-            vec![Span::styled("  Esc ", key_f), Span::styled("cancel", dim_f)]
+            vec![
+                Span::styled("  Esc ", key_f),
+                Span::styled(tr("cancel"), dim_f),
+            ]
         } else {
             vec![
                 Span::styled("  Enter ", key_f),
-                Span::styled("jump   ", dim_f),
+                Span::styled(tr("jump   "), dim_f),
                 Span::styled("\u{2191}\u{2193} ", key_f),
-                Span::styled("navigate   ", dim_f),
+                Span::styled(tr("navigate   "), dim_f),
                 Span::styled("Esc ", key_f),
-                Span::styled("cancel", dim_f),
+                Span::styled(tr("cancel"), dim_f),
             ]
         };
         // Right-aligned position readout ("3 of 50") so the user can tell
         // whether the wanted verse is in range or the query needs refining.
         if !self.results.is_empty() {
-            let count = format!("{} of {} ", self.selected + 1, self.results.len());
+            let count = tr_format("{0} of {1} ", &[&(self.selected + 1), &self.results.len()]);
             let used: usize = footer
                 .iter()
                 .map(|s| crate::text::display_width(&s.content))
                 .sum();
             let pad = (inner.width as usize)
                 .saturating_sub(used)
-                .saturating_sub(count.chars().count());
+                .saturating_sub(crate::text::display_width(&count));
             if pad > 0 {
                 footer.push(Span::styled(" ".repeat(pad), bg));
             }
@@ -377,7 +383,7 @@ impl FindDialog {
 /// Word-wrap a search snippet to `width` columns across at most `max_lines`
 /// lines, preserving the highlighted match ranges (`hits` are byte offsets
 /// into `text`). Appends `…` when the verse is longer than the budget, never
-/// chopping mid-word. Returns one span list per line (match runs styled
+/// chopping a grapheme. Returns one span list per line (match runs styled
 /// `matched`, the rest `plain`); the caller prepends the indent.
 fn wrap_snippet(
     text: &str,
@@ -387,57 +393,35 @@ fn wrap_snippet(
     plain: Style,
     matched: Style,
 ) -> Vec<Vec<Span<'static>>> {
-    let width = width.max(8);
-    let is_match = |byte: usize| hits.iter().any(|&(s, e)| byte >= s && byte < e);
-
-    // Greedy word-wrap into rows of (char, is_match) cells.
-    let mut rows: Vec<Vec<(char, bool)>> = Vec::new();
-    let mut cur: Vec<(char, bool)> = Vec::new();
-    for (byte, raw) in text.char_indices() {
-        let ch = if raw == '\n' { ' ' } else { raw };
-        if ch == ' ' && cur.len() >= width {
-            rows.push(std::mem::take(&mut cur)); // the break absorbs the space
-            continue;
-        }
-        cur.push((ch, is_match(byte)));
-        if cur.len() > width {
-            // Overran on a long word: back up to the last space if there is one.
-            if let Some(sp) = cur.iter().rposition(|&(c, _)| c == ' ') {
-                let mut rest = cur.split_off(sp);
-                rest.remove(0); // drop the breaking space
-                rows.push(std::mem::take(&mut cur));
-                cur = rest;
-            } else {
-                let rest = cur.split_off(width);
-                rows.push(std::mem::take(&mut cur));
-                cur = rest;
-            }
-        }
+    if text.is_empty() {
+        return Vec::new();
     }
-    if !cur.is_empty() {
-        rows.push(cur);
-    }
-
-    // Clamp to max_lines, appending '…' to the last shown row when truncated.
-    let truncated = rows.len() > max_lines.max(1);
-    rows.truncate(max_lines.max(1));
-    if truncated && let Some(last) = rows.last_mut() {
-        while last.len() + 1 > width {
-            last.pop();
-        }
-        while matches!(last.last(), Some(&(' ', _))) {
-            last.pop();
-        }
-        last.push(('\u{2026}', false));
-    }
-
-    // Coalesce each row's cells into styled spans by match-run.
+    let width = width.max(1);
+    let text = text.replace(['\r', '\n', '\t'], " ");
+    let rows = word_wrap(&text, width);
+    let max_lines = max_lines.max(1);
+    let truncated = rows.len() > max_lines;
+    let mut offset = 0;
     rows.into_iter()
-        .map(|row| {
+        .take(max_lines)
+        .enumerate()
+        .map(|(line, row)| {
+            let start = offset;
+            offset += row.len();
+            let row = row.trim_end_matches(' ');
+            let ellipsis = truncated && line + 1 == max_lines;
+            let row = if ellipsis {
+                prefix_at_width(row, width.saturating_sub(1)).trim_end_matches(' ')
+            } else {
+                row
+            };
             let mut spans: Vec<Span<'static>> = Vec::new();
             let mut run = String::new();
             let mut run_matched = false;
-            for (ch, m) in row {
+            for (byte, grapheme) in row.grapheme_indices(true) {
+                let from = start + byte;
+                let end = from + grapheme.len();
+                let m = hits.iter().any(|&(left, right)| from < right && end > left);
                 if !run.is_empty() && m != run_matched {
                     let style = if run_matched { matched } else { plain };
                     spans.push(Span::styled(std::mem::take(&mut run), style));
@@ -445,11 +429,14 @@ fn wrap_snippet(
                 if run.is_empty() {
                     run_matched = m;
                 }
-                run.push(ch);
+                run.push_str(grapheme);
             }
             if !run.is_empty() {
                 let style = if run_matched { matched } else { plain };
                 spans.push(Span::styled(run, style));
+            }
+            if ellipsis {
+                spans.push(Span::styled("…", plain));
             }
             spans
         })

@@ -1,5 +1,6 @@
 //! Goto-reference dialog (F2 / `:`). Free-text book reference parser.
 
+use crate::i18n::{tr, tr_format};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -105,7 +106,7 @@ impl GotoDialog {
         // former empty vertical slack.
         let h: u16 = 7;
         let area = dialog::center(outer, w, h);
-        let inner = dialog::draw_modal_dialog(outer, area, "Goto reference", buf);
+        let inner = dialog::draw_modal_dialog(outer, area, tr("Goto reference"), buf);
 
         // The preview names the resolved destination, so "joh 3 16" visibly
         // becomes "John 3:16" — confirming the parse. An untouched pre-fill
@@ -126,18 +127,18 @@ impl GotoDialog {
             .add_modifier(Modifier::BOLD);
         let (preview, preview_style) = if self.prefilled {
             (
-                "(type a reference, or Enter to stay here)".to_string(),
+                tr("(type a reference, or Enter to stay here)").to_string(),
                 yellow,
             )
         } else if self.input.trim().is_empty() {
-            ("(type a book and chapter)".to_string(), yellow)
+            (tr("(type a book and chapter)").to_string(), yellow)
         } else {
             parse_reference(&self.input, books).map_or_else(
                 || {
                     // Non-empty but unparseable — name it so `Enter` doing
                     // nothing is self-explanatory, instead of a dead key.
                     (
-                        "Unknown book or reference \u{2014} e.g. John 3:16".to_string(),
+                        tr("Unknown book or reference \u{2014} e.g. John 3:16").to_string(),
                         err_style,
                     )
                 },
@@ -150,7 +151,7 @@ impl GotoDialog {
                         Some(v) => crate::reference::format(&name, p.chapter, v, &self.translation),
                         None => format!("{name} {}", p.chapter),
                     };
-                    (format!("Will jump to: {target}"), yellow)
+                    (tr_format("Will jump to: {0}", &[&target]), yellow)
                 },
             )
         };
@@ -162,7 +163,7 @@ impl GotoDialog {
         // Shared sunken input field — frames/pads/cursors identically to Find.
         // The "John 3:16" placeholder shows inside the field while it's empty.
         let label = Span::styled(
-            "  Reference: ",
+            tr("  Reference: "),
             Style::new().fg(theme::bright_white()).bg(theme::blue()),
         );
         // Leave a 2-cell inset before the inner right border so the field
@@ -175,7 +176,7 @@ impl GotoDialog {
         )
         .unwrap_or(0);
         let mut input_line = vec![label];
-        input_line.extend(dialog::input_field(&self.input, "John 3:16", field_w));
+        input_line.extend(dialog::input_field(&self.input, tr("John 3:16"), field_w));
 
         let lines = vec![
             Line::from(blank.clone()),
@@ -194,7 +195,7 @@ impl GotoDialog {
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    "jump   ",
+                    tr("jump   "),
                     Style::new().fg(theme::light_grey()).bg(theme::blue()),
                 ),
                 Span::styled(
@@ -205,7 +206,7 @@ impl GotoDialog {
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    "cancel",
+                    tr("cancel"),
                     Style::new().fg(theme::light_grey()).bg(theme::blue()),
                 ),
             ]),
